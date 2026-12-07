@@ -55,4 +55,37 @@ check('null exp', fn(H, A, hi, ai, null, 'MATCH', 1.1).fhMatch, false);
 check('null rows', fn(null, null, hi, ai, 1.72, 'MATCH', 1.1).allFive, false);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL TESTS PASSED');
+if (failures) process.exit(1);
+
+// ===================== analysis.html: fhRowCriteriaFlags =====================
+// Same five criteria on stored archive rows — must mirror the row chips exactly.
+const aHtml = fs.readFileSync(path.join(__dirname, '..', 'analysis.html'), 'utf8');
+const aScript = aHtml.match(/<script>([\s\S]*)<\/script>/);
+if (!aScript) { console.error('FAIL: analysis.html script block not found'); process.exit(1); }
+try { new Function(aScript[1]); console.log('PASS: analysis.html script block parses (syntax OK)'); }
+catch (e) { console.error('FAIL: analysis.html syntax error ->', e.message); process.exit(1); }
+const aStart = aHtml.indexOf('function fhRowCriteriaFlags');
+if (aStart < 0) { console.error('FAIL: fhRowCriteriaFlags not found in analysis.html'); process.exit(1); }
+let aDepth = 0, aEnd = aStart;
+for (let i = aHtml.indexOf('{', aStart); i < aHtml.length; i++) {
+    if (aHtml[i] === '{') aDepth++;
+    else if (aHtml[i] === '}') { aDepth--; if (!aDepth) { aEnd = i + 1; break; } }
+}
+const rowFlags = new Function('return ' + aHtml.slice(aStart, aEnd))();
+
+const FULL = { host_fast_starter: true, visitor_fast_starter: true, host_hot: true, visitor_hot: true,
+               host_above_avg: true, visitor_above_avg: true, fh_match_flag: true, tilt_match: 'MATCH' };
+
+check('analysis: all five stored flags', rowFlags(FULL), { fs: true, hot: true, avg: true, match: true, tilt: true, allFive: true });
+check('analysis: FS home only', rowFlags({ ...FULL, visitor_fast_starter: false }).allFive, false);
+check('analysis: HOT visitor missing', rowFlags({ ...FULL, visitor_hot: false }).allFive, false);
+check('analysis: AVG host missing', rowFlags({ ...FULL, host_above_avg: false }).allFive, false);
+check('analysis: MATCH flag false', rowFlags({ ...FULL, fh_match_flag: false }).allFive, false);
+check('analysis: MATCH flag null (legacy)', rowFlags({ ...FULL, fh_match_flag: null }).allFive, false);
+check('analysis: TILT CLASH', rowFlags({ ...FULL, tilt_match: 'CLASH' }).allFive, false);
+check('analysis: TILT MISMATCH', rowFlags({ ...FULL, tilt_match: 'MISMATCH' }).allFive, false);
+check('analysis: TILT null (pre-tilt row)', rowFlags({ ...FULL, tilt_match: null }).allFive, false);
+check('analysis: empty row object', rowFlags({}), { fs: false, hot: false, avg: false, match: false, tilt: false, allFive: false });
+
+console.log(failures ? `\n${failures} TOTAL FAILURE(S)` : '\nALL TESTS PASSED (index + analysis)');
 process.exit(failures ? 1 : 0);
