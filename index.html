@@ -3462,6 +3462,23 @@
             return { kind: 'MISMATCH', label: 'TILT MISMATCH \u2014 one side at its productive venue, the other at its weaker venue', color: '#fd7e14' };
         }
 
+        // Five selection criteria for the light-green highlight on the selected-matchup card.
+        // FS-B: both teams' 1H goal share >= 55% ('Host/Visitor fast starter' verdicts).
+        // HOT-B: both teams carry the FH HOT badge (entertaining flag).
+        // AVG: both teams' overall FH G/M at or above the league FH average.
+        // Match: exp FH goals >= 1.50 (the FH MATCH flag, Over 0.5 FH / FH BTTS lean).
+        // TILT MATCH: host Home-tilted + visitor Away-tilted (fhVenueTiltVerdict 'MATCH').
+        function fhCriteriaFlags(hRow, aRow, hIns, aIns, exp, tiltKind, leagueFH) {
+            const hs = hIns && hIns.share !== null && hIns.share !== undefined ? hIns.share : null;
+            const as = aIns && aIns.share !== null && aIns.share !== undefined ? aIns.share : null;
+            const fsBoth = hs !== null && as !== null && hs >= 55 && as >= 55;
+            const hotBoth = !!(hRow && aRow && hRow.entertaining && aRow.entertaining);
+            const aboveAvgBoth = leagueFH !== null && !!(hRow && aRow) && hRow.goalsPerMatch >= leagueFH && aRow.goalsPerMatch >= leagueFH;
+            const fhMatch = exp !== null && exp !== undefined && exp >= 1.5;
+            const tiltMatch = tiltKind === 'MATCH';
+            return { fsBoth, hotBoth, aboveAvgBoth, fhMatch, tiltMatch, allFive: fsBoth && hotBoth && aboveAvgBoth && fhMatch && tiltMatch };
+        }
+
         // Detailed card for the matchup picked via the dropdowns: host Home FH rate + visitor Away FH
         // rate blended into expected FH goals, with confidence and FH MATCH flag at 1.5+.
         function renderFHSelectedMatch() {
@@ -3487,22 +3504,33 @@
             const confColor = e.confidence === 'HIGH' ? '#28a745' : e.confidence === 'MEDIUM' ? '#fd7e14' : '#6c757d';
             const hostRate = hRow.homeGpm !== null ? { v: hRow.homeGpm, gp: hRow.homeGp, src: 'Home table' } : { v: hRow.goalsPerMatch, gp: hRow.gp, src: 'Overall fallback' };
             const visitRate = aRow.awayGpm !== null ? { v: aRow.awayGpm, gp: aRow.awayGp, src: 'Away table' } : { v: aRow.goalsPerMatch, gp: aRow.gp, src: 'Overall fallback' };
-            html += '<div class="awd-team-card" style="padding:12px 15px;">';
+            // Five-criteria checklist (light-green card highlight when all pass). Tilt + insights
+            // are computed here so the checklist strip renders even when the extras block is empty.
+            const tilt = fhVenueTiltVerdict(hRow.profile, aRow.profile);
+            const hIns = fhInsightFor(homeTeam, 'home');
+            const aIns = fhInsightFor(awayTeam, 'away');
+            const crit = fhCriteriaFlags(hRow, aRow, hIns, aIns, e.exp, tilt ? tilt.kind : null, fhLeagueBaselines.fh);
+            const critChips = [
+                ['FS-B', crit.fsBoth, 'Both teams: 1H goal share at least 55%'],
+                ['HOT-B', crit.hotBoth, 'Both teams carry the FH-HOT (entertaining) badge'],
+                ['AVG', crit.aboveAvgBoth, 'Both teams at or above the league FH average'],
+                ['Match', crit.fhMatch, 'Expected FH goals at least 1.50'],
+                ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted']
+            ].map(c => '<span class="highlight-badge" style="background:' + (c[1] ? '#28a745' : '#adb5bd') + ';" title="' + c[2] + '">' + c[0] + (c[1] ? ' \u2713' : '') + '</span>').join(' ');
+            html += '<div class="awd-team-card" style="padding:12px 15px;' + (crit.allFive ? ' background:#e6f4ea; box-shadow:inset 0 0 0 2px rgba(40,167,69,.35);' : '') + '">';
             html += '<div style="font-size:15px;"><strong>' + escFh(homeTeam) + ' vs ' + escFh(awayTeam) + '</strong>' + (fx ? ' <span style="font-size:12px; color:#6c757d;">' + escFh(fx.date) + (fx.round ? ' &middot; ' + escFh(fx.round) : '') + (fx.league ? ' &middot; ' + escFh(fx.league) : '') + '</span>' : ' <span style="font-size:12px; color:#6c757d;">(custom pairing)</span>') + '</div>';
             html += '<div style="margin:8px 0 10px; font-size:22px;"><strong style="color:#e83e8c;">' + e.exp.toFixed(2) + '</strong> <span style="font-size:13px; color:#6c757d;">expected FH goals</span> <span class="highlight-badge" style="background:' + confColor + ';">' + e.confidence + '</span>' + (e.exp >= 1.5 ? ' <span class="highlight-badge" style="background:#e83e8c;">FH MATCH</span> <span style="font-size:12px; color:#6c757d;">Over 0.5 FH / FH BTTS lean</span>' : '') + '</div>';
             html += '<div style="font-size:13px; margin-bottom:4px;">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (hRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + '</div>';
             html += '<div style="font-size:13px;">Visitor: <strong>' + escFh(awayTeam) + '</strong> &mdash; ' + visitRate.v.toFixed(2) + ' FH goals/match (' + visitRate.src + ', ' + visitRate.gp + ' GP) &middot; overall ' + aRow.goalsPerMatch.toFixed(2) + (aRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + '</div>';
             // Venue tilt verdict: is each side playing at the venue its FH production skews toward?
             // (profiles come from the Home/Away tables — Home-tilted / Away-tilted at 0.25 G/M.)
-            const tilt = fhVenueTiltVerdict(hRow && hRow.profile, aRow && aRow.profile);
             if (tilt) {
                 html += '<div style="margin-top:6px;"><span class="highlight-badge" style="background:' + tilt.color + ';">' + escFh(tilt.label) + '</span></div>';
             } else if (hRow && aRow && (hRow.profile || aRow.profile)) {
                 html += '<div style="margin-top:6px; color:#6c757d;">Venue tilt: host ' + escFh(hRow.profile || 'unknown') + ' &middot; visitor ' + escFh(aRow.profile || 'unknown') + ' &mdash; no pairing verdict</div>';
             }
+            html += '<div style="margin-top:8px; border-top:1px dashed #dee2e6; padding-top:8px; font-size:12px;"><strong>Criteria:</strong> ' + critChips + (crit.allFive ? ' <span class="highlight-badge" style="background:#198754;">ALL 5 \u2713</span>' : '') + '</div>';
             // Same-page extras: 1H vs 2H contrast + HT records for both teams + verdict badges.
-            const hIns = fhInsightFor(homeTeam, 'home');
-            const aIns = fhInsightFor(awayTeam, 'away');
             const hasExtra = [hIns, aIns].some(i => i && (i.share !== null || i.drawPct !== null || i.leadPct !== null || i.trailPct !== null || i.s0Pct !== null || i.c0Pct !== null));
             if (hasExtra) {
                 const insBits = i => {

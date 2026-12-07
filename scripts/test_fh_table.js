@@ -168,6 +168,7 @@ ${extract('onFHFixtureSelect')}
 ${extract('onFHTeamSelect')}
 ${extract('findFHFixtureFor')}
 ${extract('fhVenueTiltVerdict')}
+${extract('fhCriteriaFlags')}
 ${extract('renderFHSelectedMatch')}
 ${extract('clearFHData')}
 ${extract('buildFHFileSlug')}
