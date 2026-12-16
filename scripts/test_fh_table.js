@@ -749,12 +749,19 @@ ${TRAIL_TABLE}
   els.fhLeagueInput.value = '';
 
   // --- Test: winning-history end-to-end with Magdeburg (user-reported blind spot) ---
-  // The archive stores "1. FC Magdeburg" while the FH table says "Magdeburg": containment
-  // must bridge it, one 2+ FH-goal game is enough, and a single-side history highlights
-  // only that team's line (no full-card amber). Full flow: paste tables -> select ->
-  // archive fetch resolves -> card re-renders with the highlight.
+  // Row 12 mirrors /api/fh-archive EXACTLY as the DB returns it (fh_matchups.* + the
+  // fh_snapshots JOIN columns): the user's real "Arminia Bielefeld vs Magdeburg" row with
+  // a 0 - 2 half-time result. Also covers the "1. FC Magdeburg" containment variant,
+  // one-game-enough, single-side line highlighting, and a zero on the home HT side.
   const MAG_ARCHIVE = [
-    { id: 1, home_team: '1. FC Magdeburg', away_team: 'Kaiserslautern', actual_fh_home: 2, actual_fh_away: 1, match_date: '06/12/2026', league: '2. Bundesliga' },
+    { id: 12, snapshot_id: 4, league: 'Germany - 2. Bundesliga', match_date: '06/12/2026', match_date_iso: '2026-12-06', round: 'R14',
+      home_team: 'Arminia Bielefeld', away_team: 'Magdeburg', exp_fh_goals: 1.43, confidence: 'LOW',
+      host_fast_starter: false, visitor_fast_starter: false, host_above_avg: false, visitor_above_avg: true,
+      bet_line: 'Over 0.5 FH goals', bet_market: '1H Over 0.5', odds: 1.72, result_bet: 'WIN',
+      actual_fh_home: 0, actual_fh_away: 2, actual_ft_home: 1, actual_ft_away: 3,
+      result_over05: 'WIN', result_fh_btts: 'LOSS', result_manual: null, settled_at: '2026-12-07T09:00:00Z', notes: null,
+      source_url: 'https://example.com/fh', source_type: 'paste', source_date: '2026-12-05', parser_version: 1, saved_at: '2026-12-05T18:00:00Z' },
+    { id: 1, home_team: '1. FC Magdeburg', away_team: 'Kaiserslautern', actual_fh_home: 2, actual_fh_away: 1, match_date: '29/11/2026', league: 'Germany - 2. Bundesliga' },
     { id: 2, home_team: 'Wolfsburg', away_team: 'Magdeburg', actual_fh_home: 1, actual_fh_away: 0 },
     { id: 3, home_team: 'Magdeburg', away_team: 'Hertha BSC', actual_fh_home: null, actual_fh_away: null }
   ];
@@ -766,16 +773,19 @@ ${TRAIL_TABLE}
     '1\tWolfsburg\t12\t7\t4\t1\t14\t7\t+7\t25',
     '3\tHertha BSC\t12\t5\t7\t0\t12\t4\t+8\t22',
     '4\tMagdeburg\t12\t6\t4\t2\t13\t8\t+5\t22',
+    '12\tArminia Bielefeld\t12\t3\t4\t5\t8\t11\t-3\t13',
     '',
     'First Half table (AT HOME, 1-45 min.)',
     'GP\tW\tD\tL\tGF\tGA\tGD\tPts',
     '2\tMagdeburg\t6\t4\t1\t1\t6\t4\t+2\t13',
     '7\tHertha BSC\t5\t2\t3\t0\t6\t1\t+5\t9',
+    '10\tArminia Bielefeld\t6\t2\t2\t2\t7\t6\t+1\t8',
     '',
     'First Half table (AWAY, 1-45 min.)',
     'GP\tW\tD\tL\tGF\tGA\tGD\tPts',
     '4\tMagdeburg\t6\t2\t3\t1\t7\t4\t+3\t9',
-    '1\tHertha BSC\t7\t3\t4\t0\t6\t3\t+3\t13'
+    '1\tHertha BSC\t7\t3\t4\t0\t6\t3\t+3\t13',
+    '15\tArminia Bielefeld\t6\t1\t2\t3\t1\t5\t-4\t5'
   ].join('\n');
   els.fhLeagueInput.value = '2. Bundesliga';
   vm.runInContext('processFHTable()', sandbox);
@@ -785,11 +795,19 @@ ${TRAIL_TABLE}
   await new Promise(r => setTimeout(r, 10));  // let the archive fetch microtask re-render
   card = els.fhSelectedMatchCard.innerHTML;
   check('magdeburg: card renders with expected FH goals', card.includes('expected FH goals'), card.slice(0, 160));
-  check('magdeburg: containment bridges 1. FC Magdeburg -> WINNING HISTORY strip', card.includes('WINNING HISTORY') && card.includes('1. FC Magdeburg vs Kaiserslautern') && card.includes('HT 2:1 (3 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 320));
-  check('magdeburg: single-side -> 2+ FH HIST badge only on host line', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('1 archived game with 2+ first-half goals'), (card.match(/2\+ FH HIST/g) || []).length);
-  check('magdeburg: 1-FH-goal row and unsettled row excluded (strip lists exactly one game)', (card.match(/&mdash; HT /g) || []).length === 1, (card.match(/&mdash; HT /g) || []).length);
+  check('magdeburg: API-shaped 0:2 row found (exact name match)', card.includes('Arminia Bielefeld vs Magdeburg') && card.includes('HT 0:2 (2 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 340));
+  check('magdeburg: containment bridges 1. FC Magdeburg too', card.includes('1. FC Magdeburg vs Kaiserslautern') && card.includes('HT 2:1 (3 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 340));
+  check('magdeburg: single-side -> badge on host line counts 2 games', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('2 archived games with 2+ first-half goals'), (card.match(/2\+ FH HIST/g) || []).length);
+  check('magdeburg: 1-FH-goal row and unsettled row excluded (strip lists exactly 2 games)', (card.match(/&mdash; HT /g) || []).length === 2, (card.match(/&mdash; HT /g) || []).length);
   check('magdeburg: no full-card amber when only one side has history', !card.includes('#fff8e1'), card.slice(0, 120));
   check('magdeburg: no status line when history was found', !card.includes('Winning-history check'), card.slice(-160));
+  // Visitor-side: selecting Arminia Bielefeld (the row's HOME team, 0 goals for them)
+  // must highlight Arminia's line from that same row.
+  els.fhHomeSelect.value = 'Arminia Bielefeld';
+  els.fhAwaySelect.value = 'Hertha BSC';
+  vm.runInContext('renderFHSelectedMatch()', sandbox);
+  card = els.fhSelectedMatchCard.innerHTML;
+  check('arminia: same row highlights Arminia line (home side with 0 goals)', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('1 archived game with 2+ first-half goals') && card.includes('HT 0:2 (2 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 340));
   sandbox.localStorage.removeItem('fhArchiveKey');
 })().then(() => {
   console.log(failed === 0 ? '\nALL TESTS PASS' : `\n${failed} TEST(S) FAILED`);
