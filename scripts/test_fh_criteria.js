@@ -89,7 +89,7 @@ check('analysis: empty row object', rowFlags({}), { fs: false, hot: false, avg: 
 
 // ===================== index.html: fhWinningHistoryFor =====================
 // Winning-selection history for the HT selected-matchup card: rows where either selected
-// team appears and result_bet or result_manual is WIN. Outcome-only chips don't count.
+// team appears and the first-half result carried 2+ goals. Bet/manual verdicts are ignored.
 const wStart = html.indexOf('function fhWinningHistoryFor');
 if (wStart < 0) { console.error('FAIL: fhWinningHistoryFor not found in index.html'); process.exit(1); }
 let wDepth = 0, wEnd = wStart;
@@ -100,19 +100,19 @@ for (let i = html.indexOf('{', wStart); i < html.length; i++) {
 const winFor = new Function('return ' + html.slice(wStart, wEnd))();
 
 const WROWS = [
-    { home_team: 'Thun', away_team: 'Basel', result_bet: 'WIN', result_manual: null },
-    { home_team: 'basel ', away_team: 'Servette', result_bet: null, result_manual: 'WIN' },
-    { home_team: 'Thun', away_team: 'Luzern', result_bet: 'LOSS', result_manual: null },
-    { home_team: 'Thun', away_team: 'Aarau', result_bet: null, result_over05: 'WIN' },
-    { home_team: 'Sion', away_team: 'Xamax', result_bet: 'VOID' },
+    { home_team: 'Thun', away_team: 'Basel', actual_fh_home: 2, actual_fh_away: 1 },          // 3 FH — counts
+    { home_team: 'basel ', away_team: 'Servette', actual_fh_home: 1, actual_fh_away: 1 },     // 2 FH — boundary counts
+    { home_team: 'Thun', away_team: 'Luzern', actual_fh_home: 1, actual_fh_away: 0 },         // 1 FH — no
+    { home_team: 'Thun', away_team: 'Aarau', actual_fh_home: null, actual_fh_away: null },    // unsettled — no
+    { home_team: 'Sion', away_team: 'Xamax', actual_fh_home: 0, actual_fh_away: 2, result_bet: 'LOSS' }, // 2 FH — counts despite bet LOSS
 ];
-check('history: host side WIN', winFor(WROWS, 'Thun', 'Nobody').length, 1);
-check('history: visitor side WIN', winFor(WROWS, 'Nobody2', 'Thun').length, 1);
+check('history: host side 2+ FH', winFor(WROWS, 'Thun', 'Nobody').length, 1);
+check('history: visitor side 2+ FH', winFor(WROWS, 'Nobody2', 'Thun').length, 1);
 check('history: case/trim insensitive', winFor(WROWS, 'BASEL', 'x').length, 2);
 check('history: both teams selected', winFor(WROWS, 'Thun', 'Basel').length, 2);
-check('history: LOSS not counted', winFor(WROWS, 'Luzern', 'x').length, 0);
-check('history: over05-only WIN not counted', winFor(WROWS, 'Aarau', 'x').length, 0);
-check('history: VOID not counted', winFor(WROWS, 'Sion', 'x').length, 0);
+check('history: 1 FH goal not counted', winFor(WROWS, 'Luzern', 'x').length, 0);
+check('history: unsettled (null HT) not counted', winFor(WROWS, 'Aarau', 'x').length, 0);
+check('history: bet verdict ignored (LOSS but 2 FH)', winFor(WROWS, 'Sion', 'x').length, 1);
 check('history: null rows', winFor(null, 'Thun', 'Basel').length, 0);
 check('history: empty team', winFor(WROWS, '', 'Basel').length, 0);
 

@@ -3534,8 +3534,8 @@
                 html += '<div style="margin-top:6px; color:#6c757d;">Venue tilt: host ' + escFh(hRow.profile || 'unknown') + ' &middot; visitor ' + escFh(aRow.profile || 'unknown') + ' &mdash; no pairing verdict</div>';
             }
             html += '<div style="margin-top:8px; border-top:1px dashed #dee2e6; padding-top:8px; font-size:12px;"><strong>Criteria:</strong> ' + critChips + (crit.allFive ? ' <span class="highlight-badge" style="background:#198754;">ALL 5 \u2713</span>' : '') + '</div>';
-            // Winning-selection history: amber strip when either selected team already has a
-            // WIN in the archive (bet result or manual verdict).
+            // Winning-selection history: amber strip when either selected team already had a
+            // first-half result with 2+ goals in the archive.
             html += fhWinningHistoryHtml(homeTeam, awayTeam);
             // Same-page extras: 1H vs 2H contrast + HT records for both teams + verdict badges.
             const hasExtra = [hIns, aIns].some(i => i && (i.share !== null || i.drawPct !== null || i.leadPct !== null || i.trailPct !== null || i.s0Pct !== null || i.c0Pct !== null));
@@ -3656,36 +3656,37 @@
             return ensureFhArchiveRows._p;
         }
 
-        // Rows where EITHER selected team appears and the settled outcome was a win —
-        // result_bet (the bet's verdict) or result_manual (the manual override). Outcome
-        // chips like result_over05 deliberately do not count on their own: a bet can lose
-        // even when over 0.5 FH landed.
+        // Rows where EITHER selected team appears and the first-half result carried 2 or
+        // more goals (actual_fh_home + actual_fh_away >= 2). Bet/manual verdicts are
+        // irrelevant here — any 2+ FH-goal result counts as a winning selection.
         function fhWinningHistoryFor(rows, homeTeam, awayTeam) {
             if (!Array.isArray(rows) || !homeTeam || !awayTeam) return [];
             const key = s => String(s || '').trim().toLowerCase();
             const h = key(homeTeam), a = key(awayTeam);
             return rows.filter(r => {
-                if (!r || (r.result_bet !== 'WIN' && r.result_manual !== 'WIN')) return false;
+                if (!r || r.actual_fh_home === null || r.actual_fh_home === undefined ||
+                    r.actual_fh_away === null || r.actual_fh_away === undefined) return false;
+                if (Number(r.actual_fh_home) + Number(r.actual_fh_away) < 2) return false;
                 const rh = key(r.home_team), ra = key(r.away_team);
                 return rh === h || rh === a || ra === h || ra === a;
             });
         }
 
-        // Amber strip listing the winning rows; '' when none (or archive not loaded yet).
+        // Amber strip listing the 2+ FH-goal rows; '' when none (or archive not loaded yet).
         function fhWinningHistoryHtml(homeTeam, awayTeam) {
             const wins = fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam);
             if (!wins.length) return '';
-            const bits = wins.slice(0, 6).map(r =>
-                '<div style="margin-top:4px;"><strong>' + escFh(r.home_team) + ' vs ' + escFh(r.away_team) + '</strong>' +
-                (r.match_date ? ' <span style="color:#664d03;">' + escFh(r.match_date) + '</span>' : '') +
-                (r.league ? ' <span style="color:#664d03;">&middot; ' + escFh(r.league) + '</span>' : '') +
-                ' &mdash; bet result: <span class="highlight-badge" style="background:#28a745;">WIN</span>' +
-                (r.result_manual === 'WIN' && r.result_bet !== 'WIN' ? ' <span style="color:#664d03;">(manual)</span>' : '') +
-                '</div>').join('');
+            const bits = wins.slice(0, 6).map(r => {
+                const tot = Number(r.actual_fh_home) + Number(r.actual_fh_away);
+                return '<div style="margin-top:4px;"><strong>' + escFh(r.home_team) + ' vs ' + escFh(r.away_team) + '</strong>' +
+                    (r.match_date ? ' <span style="color:#664d03;">' + escFh(r.match_date) + '</span>' : '') +
+                    (r.league ? ' <span style="color:#664d03;">&middot; ' + escFh(r.league) + '</span>' : '') +
+                    ' &mdash; HT ' + escFh(r.actual_fh_home) + ':' + escFh(r.actual_fh_away) + ' (' + tot + ' FH goals)</div>';
+            }).join('');
             const more = wins.length > 6 ? '<div style="margin-top:4px; color:#664d03;">&hellip;and ' + (wins.length - 6) + ' more in the archive</div>' : '';
             return '<div style="margin-top:8px; background:#fff3cd; border:1px solid #ffe69c; padding:8px 10px; border-radius:8px; font-size:12px;">' +
                 '<span class="highlight-badge" style="background:#ffc107; color:#664d03;">WINNING HISTORY</span> ' +
-                '<span style="color:#664d03;">A team in this pairing already has a winning selection:</span>' + bits + more + '</div>';
+                '<span style="color:#664d03;">A team in this pairing already had 2+ first-half goals:</span>' + bits + more + '</div>';
         }
 
         function fhArchiveHeaders() {
