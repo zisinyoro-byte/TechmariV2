@@ -87,5 +87,34 @@ check('analysis: TILT MISMATCH', rowFlags({ ...FULL, tilt_match: 'MISMATCH' }).a
 check('analysis: TILT null (pre-tilt row)', rowFlags({ ...FULL, tilt_match: null }).allFive, false);
 check('analysis: empty row object', rowFlags({}), { fs: false, hot: false, avg: false, match: false, tilt: false, allFive: false });
 
+// ===================== index.html: fhWinningHistoryFor =====================
+// Winning-selection history for the HT selected-matchup card: rows where either selected
+// team appears and result_bet or result_manual is WIN. Outcome-only chips don't count.
+const wStart = html.indexOf('function fhWinningHistoryFor');
+if (wStart < 0) { console.error('FAIL: fhWinningHistoryFor not found in index.html'); process.exit(1); }
+let wDepth = 0, wEnd = wStart;
+for (let i = html.indexOf('{', wStart); i < html.length; i++) {
+    if (html[i] === '{') wDepth++;
+    else if (html[i] === '}') { wDepth--; if (!wDepth) { wEnd = i + 1; break; } }
+}
+const winFor = new Function('return ' + html.slice(wStart, wEnd))();
+
+const WROWS = [
+    { home_team: 'Thun', away_team: 'Basel', result_bet: 'WIN', result_manual: null },
+    { home_team: 'basel ', away_team: 'Servette', result_bet: null, result_manual: 'WIN' },
+    { home_team: 'Thun', away_team: 'Luzern', result_bet: 'LOSS', result_manual: null },
+    { home_team: 'Thun', away_team: 'Aarau', result_bet: null, result_over05: 'WIN' },
+    { home_team: 'Sion', away_team: 'Xamax', result_bet: 'VOID' },
+];
+check('history: host side WIN', winFor(WROWS, 'Thun', 'Nobody').length, 1);
+check('history: visitor side WIN', winFor(WROWS, 'Nobody2', 'Thun').length, 1);
+check('history: case/trim insensitive', winFor(WROWS, 'BASEL', 'x').length, 2);
+check('history: both teams selected', winFor(WROWS, 'Thun', 'Basel').length, 2);
+check('history: LOSS not counted', winFor(WROWS, 'Luzern', 'x').length, 0);
+check('history: over05-only WIN not counted', winFor(WROWS, 'Aarau', 'x').length, 0);
+check('history: VOID not counted', winFor(WROWS, 'Sion', 'x').length, 0);
+check('history: null rows', winFor(null, 'Thun', 'Basel').length, 0);
+check('history: empty team', winFor(WROWS, '', 'Basel').length, 0);
+
 console.log(failures ? `\n${failures} TOTAL FAILURE(S)` : '\nALL TESTS PASSED (index + analysis)');
 process.exit(failures ? 1 : 0);

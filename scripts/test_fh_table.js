@@ -169,6 +169,9 @@ ${extract('onFHTeamSelect')}
 ${extract('findFHFixtureFor')}
 ${extract('fhVenueTiltVerdict')}
 ${extract('fhCriteriaFlags')}
+${extract('ensureFhArchiveRows')}
+${extract('fhWinningHistoryFor')}
+${extract('fhWinningHistoryHtml')}
 ${extract('renderFHSelectedMatch')}
 ${extract('clearFHData')}
 ${extract('buildFHFileSlug')}
