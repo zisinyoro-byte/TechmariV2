@@ -171,6 +171,7 @@ ${extract('fhVenueTiltVerdict')}
 ${extract('fhCriteriaFlags')}
 ${extract('ensureFhArchiveRows')}
 ${extract('fhWinningHistoryFor')}
+${extract('fhWinningHistoryForTeam')}
 ${extract('fhWinningHistoryHtml')}
 ${extract('fhWinningHistoryStatusHtml')}
 ${extract('renderFHSelectedMatch')}

@@ -134,5 +134,26 @@ check('status: loaded stays blank', statusFor('loaded'), '');
 check('status: loading stays blank', statusFor('loading'), '');
 check('status: missing state stays blank', mkStatus({})(), '');
 
+// ===================== index.html: fhWinningHistoryForTeam =====================
+// Per-team lookup behind the single-side line highlight on the selection card: rows
+// involving THAT team with 2+ FH goals, one game enough.
+const tStart = html.indexOf('function fhWinningHistoryForTeam');
+if (tStart < 0) { console.error('FAIL: fhWinningHistoryForTeam not found in index.html'); process.exit(1); }
+let tDepth = 0, tEnd = tStart;
+for (let i = html.indexOf('{', tStart); i < html.length; i++) {
+    if (html[i] === '{') tDepth++;
+    else if (html[i] === '}') { tDepth--; if (!tDepth) { tEnd = i + 1; break; } }
+}
+const winTeam = new Function('return ' + html.slice(tStart, tEnd))();
+
+check('per-team: Thun (host in 1 win row)', winTeam(WROWS, 'Thun').length, 1);
+check('per-team: Basel (one as away, one as trimmed home)', winTeam(WROWS, 'Basel').length, 2);
+check('per-team: 1 FH goal side excluded', winTeam(WROWS, 'Luzern').length, 0);
+check('per-team: unsettled side excluded', winTeam(WROWS, 'Aarau').length, 0);
+check('per-team: bet verdict ignored', winTeam(WROWS, 'Sion').length, 1);
+check('per-team: case/trim insensitive', winTeam(WROWS, ' BASEL ').length, 2);
+check('per-team: null rows', winTeam(null, 'Thun').length, 0);
+check('per-team: empty team', winTeam(WROWS, '').length, 0);
+
 console.log(failures ? `\n${failures} TOTAL FAILURE(S)` : '\nALL TESTS PASSED (index + analysis)');
 process.exit(failures ? 1 : 0);

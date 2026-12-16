@@ -3522,18 +3522,26 @@
                 ['Match', crit.fhMatch, 'Expected FH goals at least 1.50'],
                 ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted']
             ].map(c => '<span class="highlight-badge" style="background:' + (c[1] ? '#28a745' : '#adb5bd') + ';" title="' + c[2] + '">' + c[0] + (c[1] ? ' \u2713' : '') + '</span>').join(' ');
-            // Winning history drives the amber card treatment (tint + ring) the moment the
-            // teams are selected; it layers under the green criteria highlight when both fire.
+            // Winning history (2+ FH-goal archived results) — per team. The full-card amber
+            // treatment (tint + ring) fires only when BOTH teams carry history; with one team
+            // only, that team's own line gets the amber treatment instead. One game is enough.
             const wins = fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam);
+            const homeWins = fhWinningHistoryForTeam(ensureFhArchiveRows.rows, homeTeam);
+            const awayWins = fhWinningHistoryForTeam(ensureFhArchiveRows.rows, awayTeam);
+            const bothHist = homeWins.length > 0 && awayWins.length > 0;
             const critRing = 'inset 0 0 0 2px rgba(40,167,69,.35)';
             const winRing = 'inset 0 0 0 2px rgba(255,193,7,.5)';
-            const cardBg = crit.allFive ? '#e6f4ea' : (wins.length ? '#fff8e1' : '');
-            const cardRing = crit.allFive && wins.length ? critRing + ', inset 0 0 0 6px rgba(255,193,7,.4)' : crit.allFive ? critRing : (wins.length ? winRing : '');
+            const cardBg = crit.allFive ? '#e6f4ea' : (bothHist ? '#fff8e1' : '');
+            const cardRing = crit.allFive && bothHist ? critRing + ', inset 0 0 0 6px rgba(255,193,7,.4)' : crit.allFive ? critRing : (bothHist ? winRing : '');
+            // Per-team amber line highlight: background + badge on the side that has history
+            // (used when only one of the two selected teams qualifies).
+            const histLine = n => n ? ' background:#fff3cd; border-radius:6px; padding:3px 6px;' : '';
+            const histBadge = n => ' <span class="highlight-badge" style="background:#ffc107; color:#664d03;" title="' + n + ' archived game' + (n === 1 ? '' : 's') + ' with 2+ first-half goals involving this team">2+ FH HIST</span>';
             html += '<div class="awd-team-card" style="padding:12px 15px;' + (cardBg ? ' background:' + cardBg + ';' : '') + (cardRing ? ' box-shadow:' + cardRing + ';' : '') + '">';
             html += '<div style="font-size:15px;"><strong>' + escFh(homeTeam) + ' vs ' + escFh(awayTeam) + '</strong>' + (fx ? ' <span style="font-size:12px; color:#6c757d;">' + escFh(fx.date) + (fx.round ? ' &middot; ' + escFh(fx.round) : '') + (fx.league ? ' &middot; ' + escFh(fx.league) : '') + '</span>' : ' <span style="font-size:12px; color:#6c757d;">(custom pairing)</span>') + '</div>';
             html += '<div style="margin:8px 0 10px; font-size:22px;"><strong style="color:#e83e8c;">' + e.exp.toFixed(2) + '</strong> <span style="font-size:13px; color:#6c757d;">expected FH goals</span> <span class="highlight-badge" style="background:' + confColor + ';">' + e.confidence + '</span>' + (e.exp >= 1.5 ? ' <span class="highlight-badge" style="background:#e83e8c;">FH MATCH</span> <span style="font-size:12px; color:#6c757d;">Over 0.5 FH / FH BTTS lean</span>' : '') + '</div>';
-            html += '<div style="font-size:13px; margin-bottom:4px;">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (hRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + '</div>';
-            html += '<div style="font-size:13px;">Visitor: <strong>' + escFh(awayTeam) + '</strong> &mdash; ' + visitRate.v.toFixed(2) + ' FH goals/match (' + visitRate.src + ', ' + visitRate.gp + ' GP) &middot; overall ' + aRow.goalsPerMatch.toFixed(2) + (aRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + '</div>';
+            html += '<div style="font-size:13px; margin-bottom:4px;' + histLine(homeWins.length) + '">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (hRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + (homeWins.length ? histBadge(homeWins.length) : '') + '</div>';
+            html += '<div style="font-size:13px;' + histLine(awayWins.length) + '">Visitor: <strong>' + escFh(awayTeam) + '</strong> &mdash; ' + visitRate.v.toFixed(2) + ' FH goals/match (' + visitRate.src + ', ' + visitRate.gp + ' GP) &middot; overall ' + aRow.goalsPerMatch.toFixed(2) + (aRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + (awayWins.length ? histBadge(awayWins.length) : '') + '</div>';
             // Venue tilt verdict: is each side playing at the venue its FH production skews toward?
             // (profiles come from the Home/Away tables — Home-tilted / Away-tilted at 0.25 G/M.)
             if (tilt) {
@@ -3681,6 +3689,21 @@
                 if (Number(r.actual_fh_home) + Number(r.actual_fh_away) < 2) return false;
                 const rh = key(r.home_team), ra = key(r.away_team);
                 return rh === h || rh === a || ra === h || ra === a;
+            });
+        }
+
+        // Same rule but for ONE team: archived rows involving that team with 2+ FH goals —
+        // the basis for the per-team line highlight on the selection card.
+        function fhWinningHistoryForTeam(rows, team) {
+            if (!Array.isArray(rows) || !team) return [];
+            const t = String(team).trim().toLowerCase();
+            return rows.filter(r => {
+                if (!r || r.actual_fh_home === null || r.actual_fh_home === undefined ||
+                    r.actual_fh_away === null || r.actual_fh_away === undefined) return false;
+                if (Number(r.actual_fh_home) + Number(r.actual_fh_away) < 2) return false;
+                const rh = String(r.home_team || '').trim().toLowerCase();
+                const ra = String(r.away_team || '').trim().toLowerCase();
+                return rh === t || ra === t;
             });
         }
 
