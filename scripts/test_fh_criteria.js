@@ -126,13 +126,16 @@ for (let i = html.indexOf('{', sStart); i < html.length; i++) {
     if (html[i] === '{') sDepth++;
     else if (html[i] === '}') { sDepth--; if (!sDepth) { sEnd = i + 1; break; } }
 }
-const mkStatus = new Function('ensureFhArchiveRows', 'return ' + html.slice(sStart, sEnd));
-const statusFor = state => mkStatus({ state })();
-check('status: idle shows no-key hint', /no archive key/.test(statusFor('idle')), true);
-check('status: error shows load-failure hint', /could not be loaded/.test(statusFor('error')), true);
-check('status: loaded stays blank', statusFor('loaded'), '');
-check('status: loading stays blank', statusFor('loading'), '');
-check('status: missing state stays blank', mkStatus({})(), '');
+const mkStatus = new Function('ensureFhArchiveRows', 'escFh', 'return ' + html.slice(sStart, sEnd));
+const statusFor = (state, hasWins, rows) => mkStatus({ state, rows: rows || [] }, s => String(s))('Magdeburg', 'Hertha BSC', hasWins);
+check('status: idle shows no-key hint', /no archive key/.test(statusFor('idle', 0)), true);
+check('status: error shows load-failure hint', /could not be loaded/.test(statusFor('error', 0)), true);
+check('status: loaded + wins stays blank', statusFor('loaded', 2), '');
+check('status: loading stays blank', statusFor('loading', 0), '');
+check('status: missing state stays blank', mkStatus({}, s => String(s))('A', 'B', 0), '');
+check('status: loaded + empty archive says so', /archive is empty/.test(statusFor('loaded', 0)), true);
+check('status: loaded + no HT scores says so', /none with first-half scores/.test(statusFor('loaded', 0, [{ actual_fh_home: null, actual_fh_away: null }])), true);
+check('status: loaded + no match names both teams', /involving Magdeburg or Hertha BSC among 1 archived row/.test(statusFor('loaded', 0, [{ actual_fh_home: 1, actual_fh_away: 0 }])), true);
 
 // ===================== index.html: fhWinningHistoryForTeam =====================
 // Per-team lookup behind the single-side line highlight on the selection card: rows
@@ -154,6 +157,16 @@ check('per-team: bet verdict ignored', winTeam(WROWS, 'Sion').length, 1);
 check('per-team: case/trim insensitive', winTeam(WROWS, ' BASEL ').length, 2);
 check('per-team: null rows', winTeam(null, 'Thun').length, 0);
 check('per-team: empty team', winTeam(WROWS, '').length, 0);
+
+// ===================== containment matching (the Magdeburg case) =====================
+// The archive may store a longer club name ("1. FC Magdeburg") than the FH table shows
+// ("Magdeburg") — containment in either direction bridges that when both sides are 5+ chars.
+const MAGROW = { home_team: '1. FC Magdeburg', away_team: 'Kaiserslautern', actual_fh_home: 2, actual_fh_away: 1 };
+check('containment: pairing lookup bridges 1. FC Magdeburg', winFor([MAGROW], 'Magdeburg', 'Wolfsburg').length, 1);
+check('containment: per-team lookup bridges 1. FC Magdeburg', winTeam([MAGROW], 'Magdeburg').length, 1);
+check('containment: reverse direction (selected longer)', winTeam([{ home_team: 'Magdeburg', away_team: 'X', actual_fh_home: 2, actual_fh_away: 0 }], '1. FC Magdeburg').length, 1);
+check('containment: names under 5 chars stay exact-only', winTeam([{ home_team: 'Roda JC', away_team: 'X', actual_fh_home: 2, actual_fh_away: 0 }], 'Roda').length, 0);
+check('containment: unrelated names never match', winTeam([{ home_team: 'Wolfsburg', away_team: 'X', actual_fh_home: 3, actual_fh_away: 0 }], 'Magdeburg').length, 0);
 
 console.log(failures ? `\n${failures} TOTAL FAILURE(S)` : '\nALL TESTS PASSED (index + analysis)');
 process.exit(failures ? 1 : 0);

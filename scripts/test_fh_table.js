@@ -170,6 +170,7 @@ ${extract('findFHFixtureFor')}
 ${extract('fhVenueTiltVerdict')}
 ${extract('fhCriteriaFlags')}
 ${extract('ensureFhArchiveRows')}
+${extract('fhArchiveHeaders')}
 ${extract('fhWinningHistoryFor')}
 ${extract('fhWinningHistoryForTeam')}
 ${extract('fhWinningHistoryHtml')}
@@ -746,6 +747,50 @@ ${TRAIL_TABLE}
 
   vm.runInContext('clearFHData()', sandbox);
   els.fhLeagueInput.value = '';
+
+  // --- Test: winning-history end-to-end with Magdeburg (user-reported blind spot) ---
+  // The archive stores "1. FC Magdeburg" while the FH table says "Magdeburg": containment
+  // must bridge it, one 2+ FH-goal game is enough, and a single-side history highlights
+  // only that team's line (no full-card amber). Full flow: paste tables -> select ->
+  // archive fetch resolves -> card re-renders with the highlight.
+  const MAG_ARCHIVE = [
+    { id: 1, home_team: '1. FC Magdeburg', away_team: 'Kaiserslautern', actual_fh_home: 2, actual_fh_away: 1, match_date: '06/12/2026', league: '2. Bundesliga' },
+    { id: 2, home_team: 'Wolfsburg', away_team: 'Magdeburg', actual_fh_home: 1, actual_fh_away: 0 },
+    { id: 3, home_team: 'Magdeburg', away_team: 'Hertha BSC', actual_fh_home: null, actual_fh_away: null }
+  ];
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, count: MAG_ARCHIVE.length, rows: MAG_ARCHIVE }) });
+  sandbox.localStorage.setItem('fhArchiveKey', 'test-key');
+  els.fhRawInput.value = [
+    'First Half table (1-45 min.)',
+    'GP\tW\tD\tL\tGF\tGA\tGD\tPts',
+    '1\tWolfsburg\t12\t7\t4\t1\t14\t7\t+7\t25',
+    '3\tHertha BSC\t12\t5\t7\t0\t12\t4\t+8\t22',
+    '4\tMagdeburg\t12\t6\t4\t2\t13\t8\t+5\t22',
+    '',
+    'First Half table (AT HOME, 1-45 min.)',
+    'GP\tW\tD\tL\tGF\tGA\tGD\tPts',
+    '2\tMagdeburg\t6\t4\t1\t1\t6\t4\t+2\t13',
+    '7\tHertha BSC\t5\t2\t3\t0\t6\t1\t+5\t9',
+    '',
+    'First Half table (AWAY, 1-45 min.)',
+    'GP\tW\tD\tL\tGF\tGA\tGD\tPts',
+    '4\tMagdeburg\t6\t2\t3\t1\t7\t4\t+3\t9',
+    '1\tHertha BSC\t7\t3\t4\t0\t6\t3\t+3\t13'
+  ].join('\n');
+  els.fhLeagueInput.value = '2. Bundesliga';
+  vm.runInContext('processFHTable()', sandbox);
+  els.fhHomeSelect.value = 'Magdeburg';
+  els.fhAwaySelect.value = 'Hertha BSC';
+  vm.runInContext('renderFHSelectedMatch()', sandbox);
+  await new Promise(r => setTimeout(r, 10));  // let the archive fetch microtask re-render
+  card = els.fhSelectedMatchCard.innerHTML;
+  check('magdeburg: card renders with expected FH goals', card.includes('expected FH goals'), card.slice(0, 160));
+  check('magdeburg: containment bridges 1. FC Magdeburg -> WINNING HISTORY strip', card.includes('WINNING HISTORY') && card.includes('1. FC Magdeburg vs Kaiserslautern') && card.includes('HT 2:1 (3 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 320));
+  check('magdeburg: single-side -> 2+ FH HIST badge only on host line', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('1 archived game with 2+ first-half goals'), (card.match(/2\+ FH HIST/g) || []).length);
+  check('magdeburg: 1-FH-goal row and unsettled row excluded (strip lists exactly one game)', (card.match(/&mdash; HT /g) || []).length === 1, (card.match(/&mdash; HT /g) || []).length);
+  check('magdeburg: no full-card amber when only one side has history', !card.includes('#fff8e1'), card.slice(0, 120));
+  check('magdeburg: no status line when history was found', !card.includes('Winning-history check'), card.slice(-160));
+  sandbox.localStorage.removeItem('fhArchiveKey');
 })().then(() => {
   console.log(failed === 0 ? '\nALL TESTS PASS' : `\n${failed} TEST(S) FAILED`);
   process.exit(failed === 0 ? 0 : 1);

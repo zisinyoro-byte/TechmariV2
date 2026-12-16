@@ -3501,8 +3501,9 @@
             if (!e) {
                 const missing = !hRow ? homeTeam : awayTeam;
                 html += '<div class="no-data-message">' + escFh(missing) + ' is not in the FH table(s). Paste/Process the FH table that contains this team.</div>';
-                html += fhWinningHistoryHtml(fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam));
-                html += fhWinningHistoryStatusHtml();
+                const earlyWins = fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam);
+                html += fhWinningHistoryHtml(earlyWins);
+                html += fhWinningHistoryStatusHtml(homeTeam, awayTeam, earlyWins.length);
                 card.innerHTML = html;
                 return;
             }
@@ -3553,7 +3554,7 @@
             // Winning-selection history: amber strip when either selected team already had a
             // first-half result with 2+ goals in the archive (status line if the check can't run).
             html += fhWinningHistoryHtml(wins);
-            html += fhWinningHistoryStatusHtml();
+            html += fhWinningHistoryStatusHtml(homeTeam, awayTeam, wins.length);
             // Same-page extras: 1H vs 2H contrast + HT records for both teams + verdict badges.
             const hasExtra = [hIns, aIns].some(i => i && (i.share !== null || i.drawPct !== null || i.leadPct !== null || i.trailPct !== null || i.s0Pct !== null || i.c0Pct !== null));
             if (hasExtra) {
@@ -3678,17 +3679,20 @@
 
         // Rows where EITHER selected team appears and the first-half result carried 2 or
         // more goals (actual_fh_home + actual_fh_away >= 2). Bet/manual verdicts are
-        // irrelevant here — any 2+ FH-goal result counts as a winning selection.
+        // irrelevant here — any 2+ FH-goal result counts as a winning selection. Team names
+        // match exactly after trim/lowercase, or by containment (either direction) when both
+        // sides are 5+ chars — so "Magdeburg" also matches an archived "1. FC Magdeburg".
         function fhWinningHistoryFor(rows, homeTeam, awayTeam) {
             if (!Array.isArray(rows) || !homeTeam || !awayTeam) return [];
             const key = s => String(s || '').trim().toLowerCase();
             const h = key(homeTeam), a = key(awayTeam);
+            const hit = (t, s) => s === t || (t.length >= 5 && s.length >= 5 && (s.includes(t) || t.includes(s)));
             return rows.filter(r => {
                 if (!r || r.actual_fh_home === null || r.actual_fh_home === undefined ||
                     r.actual_fh_away === null || r.actual_fh_away === undefined) return false;
                 if (Number(r.actual_fh_home) + Number(r.actual_fh_away) < 2) return false;
                 const rh = key(r.home_team), ra = key(r.away_team);
-                return rh === h || rh === a || ra === h || ra === a;
+                return hit(h, rh) || hit(h, ra) || hit(a, rh) || hit(a, ra);
             });
         }
 
@@ -3697,13 +3701,14 @@
         function fhWinningHistoryForTeam(rows, team) {
             if (!Array.isArray(rows) || !team) return [];
             const t = String(team).trim().toLowerCase();
+            const hit = s => s === t || (t.length >= 5 && s.length >= 5 && (s.includes(t) || t.includes(s)));
             return rows.filter(r => {
                 if (!r || r.actual_fh_home === null || r.actual_fh_home === undefined ||
                     r.actual_fh_away === null || r.actual_fh_away === undefined) return false;
                 if (Number(r.actual_fh_home) + Number(r.actual_fh_away) < 2) return false;
                 const rh = String(r.home_team || '').trim().toLowerCase();
                 const ra = String(r.away_team || '').trim().toLowerCase();
-                return rh === t || ra === t;
+                return hit(rh) || hit(ra);
             });
         }
 
@@ -3723,12 +3728,20 @@
                 '<span style="color:#664d03;">A team in this pairing already had 2+ first-half goals:</span>' + bits + more + '</div>';
         }
 
-        // Status line when the winning-history check cannot run (no archive key, or the
-        // archive failed to load) — shown in place of the amber strip, never alongside it.
-        function fhWinningHistoryStatusHtml() {
+        // Status line shown in place of the amber strip, never alongside it: why the check
+        // cannot run (no key / load failure), or what it actually checked when nothing
+        // matched — so a silent "no highlight" is never mistaken for a broken page.
+        function fhWinningHistoryStatusHtml(homeTeam, awayTeam, hasWins) {
             const st = ensureFhArchiveRows.state;
             if (st === 'idle') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; no archive key set (set it on the Analysis page).</div>';
             if (st === 'error') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; the archive could not be loaded.</div>';
+            if (st === 'loaded' && !hasWins) {
+                const rows = ensureFhArchiveRows.rows || [];
+                if (!rows.length) return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check ran &mdash; the archive is empty (no saved matchups yet).</div>';
+                const settled = rows.filter(r => r && r.actual_fh_home !== null && r.actual_fh_home !== undefined && r.actual_fh_away !== null && r.actual_fh_away !== undefined).length;
+                if (!settled) return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check ran &mdash; ' + rows.length + ' archived row' + (rows.length === 1 ? '' : 's') + ', none with first-half scores entered yet.</div>';
+                return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check ran &mdash; no 2+ first-half-goal result involving ' + escFh(homeTeam) + ' or ' + escFh(awayTeam) + ' among ' + settled + ' archived row' + (settled === 1 ? '' : 's') + ' with HT scores.</div>';
+            }
             return '';
         }
 
