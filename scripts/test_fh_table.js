@@ -172,6 +172,7 @@ ${extract('fhCriteriaFlags')}
 ${extract('ensureFhArchiveRows')}
 ${extract('fhWinningHistoryFor')}
 ${extract('fhWinningHistoryHtml')}
+${extract('fhWinningHistoryStatusHtml')}
 ${extract('renderFHSelectedMatch')}
 ${extract('clearFHData')}
 ${extract('buildFHFileSlug')}

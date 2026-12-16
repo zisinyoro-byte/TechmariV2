@@ -3501,7 +3501,8 @@
             if (!e) {
                 const missing = !hRow ? homeTeam : awayTeam;
                 html += '<div class="no-data-message">' + escFh(missing) + ' is not in the FH table(s). Paste/Process the FH table that contains this team.</div>';
-                html += fhWinningHistoryHtml(homeTeam, awayTeam);
+                html += fhWinningHistoryHtml(fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam));
+                html += fhWinningHistoryStatusHtml();
                 card.innerHTML = html;
                 return;
             }
@@ -3521,7 +3522,14 @@
                 ['Match', crit.fhMatch, 'Expected FH goals at least 1.50'],
                 ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted']
             ].map(c => '<span class="highlight-badge" style="background:' + (c[1] ? '#28a745' : '#adb5bd') + ';" title="' + c[2] + '">' + c[0] + (c[1] ? ' \u2713' : '') + '</span>').join(' ');
-            html += '<div class="awd-team-card" style="padding:12px 15px;' + (crit.allFive ? ' background:#e6f4ea; box-shadow:inset 0 0 0 2px rgba(40,167,69,.35);' : '') + '">';
+            // Winning history drives the amber card treatment (tint + ring) the moment the
+            // teams are selected; it layers under the green criteria highlight when both fire.
+            const wins = fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam);
+            const critRing = 'inset 0 0 0 2px rgba(40,167,69,.35)';
+            const winRing = 'inset 0 0 0 2px rgba(255,193,7,.5)';
+            const cardBg = crit.allFive ? '#e6f4ea' : (wins.length ? '#fff8e1' : '');
+            const cardRing = crit.allFive && wins.length ? critRing + ', inset 0 0 0 6px rgba(255,193,7,.4)' : crit.allFive ? critRing : (wins.length ? winRing : '');
+            html += '<div class="awd-team-card" style="padding:12px 15px;' + (cardBg ? ' background:' + cardBg + ';' : '') + (cardRing ? ' box-shadow:' + cardRing + ';' : '') + '">';
             html += '<div style="font-size:15px;"><strong>' + escFh(homeTeam) + ' vs ' + escFh(awayTeam) + '</strong>' + (fx ? ' <span style="font-size:12px; color:#6c757d;">' + escFh(fx.date) + (fx.round ? ' &middot; ' + escFh(fx.round) : '') + (fx.league ? ' &middot; ' + escFh(fx.league) : '') + '</span>' : ' <span style="font-size:12px; color:#6c757d;">(custom pairing)</span>') + '</div>';
             html += '<div style="margin:8px 0 10px; font-size:22px;"><strong style="color:#e83e8c;">' + e.exp.toFixed(2) + '</strong> <span style="font-size:13px; color:#6c757d;">expected FH goals</span> <span class="highlight-badge" style="background:' + confColor + ';">' + e.confidence + '</span>' + (e.exp >= 1.5 ? ' <span class="highlight-badge" style="background:#e83e8c;">FH MATCH</span> <span style="font-size:12px; color:#6c757d;">Over 0.5 FH / FH BTTS lean</span>' : '') + '</div>';
             html += '<div style="font-size:13px; margin-bottom:4px;">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (hRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + '</div>';
@@ -3535,8 +3543,9 @@
             }
             html += '<div style="margin-top:8px; border-top:1px dashed #dee2e6; padding-top:8px; font-size:12px;"><strong>Criteria:</strong> ' + critChips + (crit.allFive ? ' <span class="highlight-badge" style="background:#198754;">ALL 5 \u2713</span>' : '') + '</div>';
             // Winning-selection history: amber strip when either selected team already had a
-            // first-half result with 2+ goals in the archive.
-            html += fhWinningHistoryHtml(homeTeam, awayTeam);
+            // first-half result with 2+ goals in the archive (status line if the check can't run).
+            html += fhWinningHistoryHtml(wins);
+            html += fhWinningHistoryStatusHtml();
             // Same-page extras: 1H vs 2H contrast + HT records for both teams + verdict badges.
             const hasExtra = [hIns, aIns].some(i => i && (i.share !== null || i.drawPct !== null || i.leadPct !== null || i.trailPct !== null || i.s0Pct !== null || i.c0Pct !== null));
             if (hasExtra) {
@@ -3639,19 +3648,22 @@
 
         // ---- Winning-selection history (archive read for the HT selected-matchup card) ----
         // One-time lazy load of the archive (/api/fh-archive — the same rows analysis.html
-        // shows). State lives on the function object so extracted copies in tests stay safe;
-        // silently disabled when no archive key is set or the fetch fails.
+        // shows). State lives on the function object so extracted copies in tests stay safe.
+        // state: 'idle' (no archive key) | 'loading' | 'loaded' | 'error' — the card shows a
+        // status line for the first and last so an absent highlight is never mistaken for a bug.
         function ensureFhArchiveRows() {
-            if (!localStorage.getItem('fhArchiveKey')) return Promise.resolve(null);
+            if (!localStorage.getItem('fhArchiveKey')) { ensureFhArchiveRows.state = 'idle'; return Promise.resolve(null); }
             if (!ensureFhArchiveRows._p) {
+                ensureFhArchiveRows.state = 'loading';
                 ensureFhArchiveRows._p = fetch('/api/fh-archive?limit=1000', { headers: fhArchiveHeaders() })
                     .then(res => res.ok ? res.json() : null)
                     .then(j => {
                         ensureFhArchiveRows.rows = (j && Array.isArray(j.rows)) ? j.rows : null;
+                        ensureFhArchiveRows.state = ensureFhArchiveRows.rows ? 'loaded' : 'error';
                         if (ensureFhArchiveRows.rows) renderFHSelectedMatch();
                         return ensureFhArchiveRows.rows;
                     })
-                    .catch(() => null);
+                    .catch(() => { ensureFhArchiveRows.state = 'error'; return null; });
             }
             return ensureFhArchiveRows._p;
         }
@@ -3673,9 +3685,8 @@
         }
 
         // Amber strip listing the 2+ FH-goal rows; '' when none (or archive not loaded yet).
-        function fhWinningHistoryHtml(homeTeam, awayTeam) {
-            const wins = fhWinningHistoryFor(ensureFhArchiveRows.rows, homeTeam, awayTeam);
-            if (!wins.length) return '';
+        function fhWinningHistoryHtml(wins) {
+            if (!wins || !wins.length) return '';
             const bits = wins.slice(0, 6).map(r => {
                 const tot = Number(r.actual_fh_home) + Number(r.actual_fh_away);
                 return '<div style="margin-top:4px;"><strong>' + escFh(r.home_team) + ' vs ' + escFh(r.away_team) + '</strong>' +
@@ -3687,6 +3698,15 @@
             return '<div style="margin-top:8px; background:#fff3cd; border:1px solid #ffe69c; padding:8px 10px; border-radius:8px; font-size:12px;">' +
                 '<span class="highlight-badge" style="background:#ffc107; color:#664d03;">WINNING HISTORY</span> ' +
                 '<span style="color:#664d03;">A team in this pairing already had 2+ first-half goals:</span>' + bits + more + '</div>';
+        }
+
+        // Status line when the winning-history check cannot run (no archive key, or the
+        // archive failed to load) — shown in place of the amber strip, never alongside it.
+        function fhWinningHistoryStatusHtml() {
+            const st = ensureFhArchiveRows.state;
+            if (st === 'idle') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; no archive key set (set it on the Analysis page).</div>';
+            if (st === 'error') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; the archive could not be loaded.</div>';
+            return '';
         }
 
         function fhArchiveHeaders() {

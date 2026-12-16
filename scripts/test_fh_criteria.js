@@ -116,5 +116,23 @@ check('history: bet verdict ignored (LOSS but 2 FH)', winFor(WROWS, 'Sion', 'x')
 check('history: null rows', winFor(null, 'Thun', 'Basel').length, 0);
 check('history: empty team', winFor(WROWS, '', 'Basel').length, 0);
 
+// ===================== index.html: fhWinningHistoryStatusHtml =====================
+// Status line shown on the selection card when the archive check cannot run. The function
+// references ensureFhArchiveRows as a free variable, so inject a stub when extracting.
+const sStart = html.indexOf('function fhWinningHistoryStatusHtml');
+if (sStart < 0) { console.error('FAIL: fhWinningHistoryStatusHtml not found in index.html'); process.exit(1); }
+let sDepth = 0, sEnd = sStart;
+for (let i = html.indexOf('{', sStart); i < html.length; i++) {
+    if (html[i] === '{') sDepth++;
+    else if (html[i] === '}') { sDepth--; if (!sDepth) { sEnd = i + 1; break; } }
+}
+const mkStatus = new Function('ensureFhArchiveRows', 'return ' + html.slice(sStart, sEnd));
+const statusFor = state => mkStatus({ state })();
+check('status: idle shows no-key hint', /no archive key/.test(statusFor('idle')), true);
+check('status: error shows load-failure hint', /could not be loaded/.test(statusFor('error')), true);
+check('status: loaded stays blank', statusFor('loaded'), '');
+check('status: loading stays blank', statusFor('loading'), '');
+check('status: missing state stays blank', mkStatus({})(), '');
+
 console.log(failures ? `\n${failures} TOTAL FAILURE(S)` : '\nALL TESTS PASSED (index + analysis)');
 process.exit(failures ? 1 : 0);
