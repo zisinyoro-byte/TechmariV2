@@ -128,8 +128,9 @@ for (let i = html.indexOf('{', sStart); i < html.length; i++) {
 }
 const mkStatus = new Function('ensureFhArchiveRows', 'escFh', 'return ' + html.slice(sStart, sEnd));
 const statusFor = (state, hasWins, rows) => mkStatus({ state, rows: rows || [] }, s => String(s))('Magdeburg', 'Hertha BSC', hasWins);
-check('status: idle shows no-key hint', /no archive key/.test(statusFor('idle', 0)), true);
-check('status: error shows load-failure hint', /could not be loaded/.test(statusFor('error', 0)), true);
+check('status: key-required asks for key with inline setter', /archive requires a key/.test(statusFor('key-required', 0)) && statusFor('key-required', 0).includes('fhCardKeyInput') && statusFor('key-required', 0).includes('Set key'), true);
+check('status: error shows load-failure hint + setter', /could not be loaded/.test(statusFor('error', 0)) && statusFor('error', 0).includes('fhCardKeyInput'), true);
+check('status: idle stays blank (no key is a valid open setup)', statusFor('idle', 0), '');
 check('status: loaded + wins stays blank', statusFor('loaded', 2), '');
 check('status: loading stays blank', statusFor('loading', 0), '');
 check('status: missing state stays blank', mkStatus({}, s => String(s))('A', 'B', 0), '');

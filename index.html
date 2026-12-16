@@ -3658,18 +3658,26 @@
         // ---- Winning-selection history (archive read for the HT selected-matchup card) ----
         // One-time lazy load of the archive (/api/fh-archive — the same rows analysis.html
         // shows). State lives on the function object so extracted copies in tests stay safe.
-        // state: 'idle' (no archive key) | 'loading' | 'loaded' | 'error' — the card shows a
-        // status line for the first and last so an absent highlight is never mistaken for a bug.
+        // The fetch runs whether or not a local archive key is stored: deployments without
+        // FH_ARCHIVE_KEY on Vercel serve the archive openly (fhArchiveHeaders attaches a key
+        // only when one is stored), and a 401 answer flips to 'key-required' instead of
+        // guessing from local storage. state: 'loading' | 'loaded' | 'error' | 'key-required'.
         function ensureFhArchiveRows() {
-            if (!localStorage.getItem('fhArchiveKey')) { ensureFhArchiveRows.state = 'idle'; return Promise.resolve(null); }
             if (!ensureFhArchiveRows._p) {
                 ensureFhArchiveRows.state = 'loading';
                 ensureFhArchiveRows._p = fetch('/api/fh-archive?limit=1000', { headers: fhArchiveHeaders() })
-                    .then(res => res.ok ? res.json() : null)
+                    .then(res => {
+                        if (res.status === 401) { ensureFhArchiveRows.state = 'key-required'; return null; }
+                        return res.ok ? res.json() : null;
+                    })
                     .then(j => {
-                        ensureFhArchiveRows.rows = (j && Array.isArray(j.rows)) ? j.rows : null;
-                        ensureFhArchiveRows.state = ensureFhArchiveRows.rows ? 'loaded' : 'error';
-                        if (ensureFhArchiveRows.rows) renderFHSelectedMatch();
+                        if (j === null) {
+                            if (ensureFhArchiveRows.state !== 'key-required') ensureFhArchiveRows.state = 'error';
+                        } else {
+                            ensureFhArchiveRows.rows = Array.isArray(j.rows) ? j.rows : null;
+                            ensureFhArchiveRows.state = ensureFhArchiveRows.rows ? 'loaded' : 'error';
+                        }
+                        renderFHSelectedMatch();
                         return ensureFhArchiveRows.rows;
                     })
                     .catch(() => { ensureFhArchiveRows.state = 'error'; return null; });
@@ -3729,12 +3737,22 @@
         }
 
         // Status line shown in place of the amber strip, never alongside it: why the check
-        // cannot run (no key / load failure), or what it actually checked when nothing
-        // matched — so a silent "no highlight" is never mistaken for a broken page.
+        // cannot run (server wants a key / load failure), or what it actually checked when
+        // nothing matched — so a silent "no highlight" is never mistaken for a broken page.
+        // 'key-required' and 'error' carry an inline setter so the key can be entered without
+        // leaving the card (same value the Analysis page stores; it lives per browser + site).
         function fhWinningHistoryStatusHtml(homeTeam, awayTeam, hasWins) {
             const st = ensureFhArchiveRows.state;
-            if (st === 'idle') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; no archive key set (set it on the Analysis page).</div>';
-            if (st === 'error') return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check unavailable &mdash; the archive could not be loaded.</div>';
+            if (st === 'key-required' || st === 'error') {
+                const msg = st === 'key-required'
+                    ? 'The archive requires a key &mdash; enter it below (the FH_ARCHIVE_KEY value set on Vercel, same as on the Analysis page):'
+                    : 'Winning-history check unavailable &mdash; the archive could not be loaded. If it needs a key, set it here:';
+                const box = '<div style="margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' +
+                    '<input id="fhCardKeyInput" type="password" placeholder="Archive key" style="flex:1 1 150px; min-width:130px; max-width:260px; padding:4px 8px; border:1px solid #ced4da; border-radius:6px; font-size:12px;" onkeydown="if(event.key===\'Enter\'){fhSetArchiveKey(this.value);}" />' +
+                    '<button type="button" onclick="fhSetArchiveKey(document.getElementById(\'fhCardKeyInput\').value)" style="padding:4px 10px; background:#ffc107; color:#664d03; border:1px solid #ffc107; border-radius:6px; font-size:12px; cursor:pointer;">Set key</button>' +
+                    '<span style="font-size:11px; color:#adb5bd;">&middot; <a href="/analysis.html" style="color:#adb5bd;">Analysis page</a></span></div>';
+                return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">' + msg + box + '</div>';
+            }
             if (st === 'loaded' && !hasWins) {
                 const rows = ensureFhArchiveRows.rows || [];
                 if (!rows.length) return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check ran &mdash; the archive is empty (no saved matchups yet).</div>';
@@ -3743,6 +3761,17 @@
                 return '<div style="margin-top:8px; font-size:11px; color:#adb5bd;">Winning-history check ran &mdash; no 2+ first-half-goal result involving ' + escFh(homeTeam) + ' or ' + escFh(awayTeam) + ' among ' + settled + ' archived row' + (settled === 1 ? '' : 's') + ' with HT scores.</div>';
             }
             return '';
+        }
+
+        // Inline archive-key setter for the card status line: stores the key, resets the
+        // cached load so the next render refetches with the header attached.
+        function fhSetArchiveKey(v) {
+            const t = String(v || '').trim();
+            if (!t) return;
+            localStorage.setItem('fhArchiveKey', t);
+            ensureFhArchiveRows._p = null;
+            ensureFhArchiveRows.state = 'idle';
+            renderFHSelectedMatch();
         }
 
         function fhArchiveHeaders() {

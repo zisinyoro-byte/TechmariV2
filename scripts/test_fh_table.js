@@ -121,6 +121,10 @@ sandbox.localStorage = {
   setItem(k, v) { this.store[k] = String(v); },
   removeItem(k) { delete this.store[k]; }
 };
+// The archive check now fetches on every card render (open deployments have no local
+// key, so there is no gate). Default stub keeps early renders harmless; the Magdeburg
+// e2e below swaps in a counting stub and resets the cached load.
+sandbox.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
 
 function extract(name) {
   let start = js.indexOf(`function ${name}(`);
@@ -171,6 +175,7 @@ ${extract('fhVenueTiltVerdict')}
 ${extract('fhCriteriaFlags')}
 ${extract('ensureFhArchiveRows')}
 ${extract('fhArchiveHeaders')}
+${extract('fhSetArchiveKey')}
 ${extract('fhWinningHistoryFor')}
 ${extract('fhWinningHistoryForTeam')}
 ${extract('fhWinningHistoryHtml')}
@@ -765,7 +770,9 @@ ${TRAIL_TABLE}
     { id: 2, home_team: 'Wolfsburg', away_team: 'Magdeburg', actual_fh_home: 1, actual_fh_away: 0 },
     { id: 3, home_team: 'Magdeburg', away_team: 'Hertha BSC', actual_fh_home: null, actual_fh_away: null }
   ];
-  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, count: MAG_ARCHIVE.length, rows: MAG_ARCHIVE }) });
+  let magFetches = 0;
+  sandbox.fetch = async () => { magFetches++; return { ok: true, status: 200, json: async () => ({ ok: true, count: MAG_ARCHIVE.length, rows: MAG_ARCHIVE }) }; };
+  vm.runInContext('ensureFhArchiveRows._p = null; ensureFhArchiveRows.rows = null; ensureFhArchiveRows.state = "idle";', sandbox);
   sandbox.localStorage.setItem('fhArchiveKey', 'test-key');
   els.fhRawInput.value = [
     'First Half table (1-45 min.)',
@@ -808,6 +815,23 @@ ${TRAIL_TABLE}
   vm.runInContext('renderFHSelectedMatch()', sandbox);
   card = els.fhSelectedMatchCard.innerHTML;
   check('arminia: same row highlights Arminia line (home side with 0 goals)', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('1 archived game with 2+ first-half goals') && card.includes('HT 0:2 (2 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 340));
+  // Open deployment (the user's actual setup): NO key stored at all — the fetch must
+  // still run and the highlight must appear without any key set.
+  sandbox.localStorage.removeItem('fhArchiveKey');
+  vm.runInContext('ensureFhArchiveRows._p = null; ensureFhArchiveRows.rows = null; ensureFhArchiveRows.state = "idle";', sandbox);
+  els.fhHomeSelect.value = 'Magdeburg';
+  els.fhAwaySelect.value = 'Hertha BSC';
+  vm.runInContext('renderFHSelectedMatch()', sandbox);
+  await new Promise(r => setTimeout(r, 10));
+  card = els.fhSelectedMatchCard.innerHTML;
+  check('magdeburg: archive fetch runs with no stored key (open deployment)', magFetches >= 2, magFetches);
+  check('magdeburg: highlight appears without any key set', card.includes('WINNING HISTORY') && !card.includes('archive requires a key'), card.slice(-200));
+  // Inline setter: stores the key and resets the cached load so the archive refetches.
+  const fetchesBeforeSet = magFetches;
+  vm.runInContext('fhSetArchiveKey("k-from-card")', sandbox);
+  check('fhSetArchiveKey: stores the key', sandbox.localStorage.getItem('fhArchiveKey') === 'k-from-card', sandbox.localStorage.getItem('fhArchiveKey'));
+  await new Promise(r => setTimeout(r, 10));
+  check('fhSetArchiveKey: resets cache -> archive refetched with key', magFetches > fetchesBeforeSet, magFetches + ' vs ' + fetchesBeforeSet);
   sandbox.localStorage.removeItem('fhArchiveKey');
 })().then(() => {
   console.log(failed === 0 ? '\nALL TESTS PASS' : `\n${failed} TEST(S) FAILED`);
