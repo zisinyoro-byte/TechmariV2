@@ -160,6 +160,7 @@ ${extract('detectFHVARIANT')}
 ${extract('extractLeagueFromFhTitle')}
 ${extract('parseFHPaste')}
 ${extract('rankFHTeams')}
+${extract('fhVenueHot')}
 ${extract('processFHTable')}
 ${extract('renderFHTable')}
 ${extract('expectedFHGoals')}
@@ -410,7 +411,7 @@ check('fixture select: auto-fills home + away', els.fhHomeSelect.value === 'Hera
 let card = els.fhSelectedMatchCard.innerHTML;
 check('card: 2.00 exp + HIGH + FH MATCH + fixture context', card.includes('<strong style="color:#e83e8c;">2.00</strong>') && card.includes('>HIGH<') && card.includes('FH MATCH') && card.includes('01/06/2027') && card.includes('R29'), card.slice(0, 400));
 check('card: host Home table rate 2.43, visitor Away table 1.57', card.includes('2.43 FH goals/match (Home table, 7 GP)') && card.includes('1.57 FH goals/match (Away table, 7 GP)'), card.slice(card.indexOf('Host'), card.indexOf('Host') + 300));
-check('card: FH HOT badges on both teams', (card.match(/FH HOT/g) || []).length === 2, (card.match(/FH HOT/g) || []).length);
+check('card: FH HOT badges on both teams', (card.match(/FH HOT<\/span>/g) || []).length === 2, (card.match(/FH HOT<\/span>/g) || []).length);
 els.fhFixtureSelect.value = '';
 els.fhHomeSelect.value = 'Heracles Almelo';
 els.fhAwaySelect.value = 'FC Den Bosch';
@@ -796,6 +797,18 @@ ${TRAIL_TABLE}
   ].join('\n');
   els.fhLeagueInput.value = '2. Bundesliga';
   vm.runInContext('processFHTable()', sandbox);
+  // Venue-based HOT (fixture context). Arminia Bielefeld is the discriminator the old
+  // overall-only logic got wrong: overall 1.58 (>= 1.5) but Away-table 1.00 — as a
+  // VISITOR it must lose the tag; as a HOST (Home 2.17) it keeps it.
+  const vHot = (team, venue) => vm.runInContext(`JSON.stringify(fhVenueHot(fhTableTeams.find(t => t.team === '${team}'), '${venue}'))`, sandbox) === 'true';
+  check('venue hot: Magdeburg hot at home (1.67) and away (1.83)', vHot('Magdeburg', 'home') && vHot('Magdeburg', 'away'));
+  check('venue hot: Arminia hot at HOME (2.17) despite lowly overall rank', vHot('Arminia Bielefeld', 'home'));
+  check('venue hot: Arminia NOT hot AWAY (1.00) even though overall 1.58 is hot', !vHot('Arminia Bielefeld', 'away'));
+  check('venue hot: Hertha cold at both venues (1.40 / 1.29)', !vHot('Hertha BSC', 'home') && !vHot('Hertha BSC', 'away'));
+  check('venue hot: Wolfsburg missing splits -> overall 1.75 fallback, hot either way', vHot('Wolfsburg', 'home') && vHot('Wolfsburg', 'away'));
+  const critHotBoth = (h, a) => JSON.parse(vm.runInContext(`JSON.stringify(fhCriteriaFlags(fhTableTeams.find(t => t.team === '${h}'), fhTableTeams.find(t => t.team === '${a}'), null, null, null, null, null))`, sandbox)).hotBoth;
+  check('HOT-B: Arminia v Hertha false (visitor cold away)', critHotBoth('Arminia Bielefeld', 'Hertha BSC') === false);
+  check('HOT-B: Wolfsburg v Magdeburg true (host fallback 1.75 + visitor away 1.83)', critHotBoth('Wolfsburg', 'Magdeburg') === true);
   els.fhHomeSelect.value = 'Magdeburg';
   els.fhAwaySelect.value = 'Hertha BSC';
   vm.runInContext('renderFHSelectedMatch()', sandbox);
@@ -815,6 +828,14 @@ ${TRAIL_TABLE}
   vm.runInContext('renderFHSelectedMatch()', sandbox);
   card = els.fhSelectedMatchCard.innerHTML;
   check('arminia: same row highlights Arminia line (home side with 0 goals)', (card.match(/2\+ FH HIST/g) || []).length === 1 && card.includes('1 archived game with 2+ first-half goals') && card.includes('HT 0:2 (2 FH goals)'), card.slice(Math.max(card.indexOf('WINNING HISTORY'), 0), Math.max(card.indexOf('WINNING HISTORY'), 0) + 340));
+  check('arminia: venue HOT on card — host badge only (home 2.17 hot; visitor Hertha away 1.29 cold)', (card.match(/FH HOT<\/span>/g) || []).length === 1, (card.match(/FH HOT<\/span>/g) || []).length);
+  // The case the old overall logic got wrong: Arminia as VISITOR (Away 1.00, overall 1.58)
+  // plus Hertha as host (Home 1.40) — zero FH HOT badges now, one under the old rule.
+  els.fhHomeSelect.value = 'Hertha BSC';
+  els.fhAwaySelect.value = 'Arminia Bielefeld';
+  vm.runInContext('renderFHSelectedMatch()', sandbox);
+  card = els.fhSelectedMatchCard.innerHTML;
+  check('hertha v arminia: zero FH HOT badges (venue rates 1.40 / 1.00)', (card.match(/FH HOT<\/span>/g) || []).length === 0, (card.match(/FH HOT<\/span>/g) || []).length);
   // Open deployment (the user's actual setup): NO key stored at all — the fetch must
   // still run and the highlight must appear without any key set.
   sandbox.localStorage.removeItem('fhArchiveKey');

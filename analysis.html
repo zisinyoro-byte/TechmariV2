@@ -236,12 +236,14 @@
         return '<span class="chip flag" title="' + title + '" style="background:#adb5bd;">no verdict</span>';
     }
 
-    // Team-level FH hot (overall FH goals/match >= 1.5), shown per side like FS chips.
+    // Fixture-venue FH hot saved from index.html's card: the host is judged on its
+    // Home-table FH rate, the visitor on its Away-table rate (1.5+; overall fallback
+    // when a split is missing) — shown per side like FS chips.
     function hotChip(r) {
         const h = r.host_hot === true, v = r.visitor_hot === true;
-        if (h && v) return '<span class="chip flag" title="FH hot: both (overall FH goals/match &ge; 1.5)">HOT·B</span>';
-        if (h) return '<span class="chip flag" title="FH hot: home only (overall FH goals/match &ge; 1.5)">HOT·H</span>';
-        if (v) return '<span class="chip flag" title="FH hot: visitor only (overall FH goals/match &ge; 1.5)">HOT·V</span>';
+        if (h && v) return '<span class="chip flag" title="FH hot: both (host Home-table + visitor Away-table FH goals/match &ge; 1.5)">HOT·B</span>';
+        if (h) return '<span class="chip flag" title="FH hot: host at home (Home-table FH goals/match &ge; 1.5)">HOT·H</span>';
+        if (v) return '<span class="chip flag" title="FH hot: visitor away (Away-table FH goals/match &ge; 1.5)">HOT·V</span>';
         return '';
     }
 

@@ -797,7 +797,7 @@
         </div>
         <div id="fhTableSection">
             <h3>First Half Entertaining Teams (FH Table)</h3>
-            <p style="font-size:12px; color:#6c757d; margin-bottom: 15px;">Paste First Half standings tables (1-45 min) &mdash; <strong>Overall</strong>, <strong>Home</strong> and/or <strong>Away</strong>, each introduced by its own title line (e.g. <em>First Half table (1-45 min.)</em>, <em>First Half home table</em>, <em>First Half away table</em>). Columns: Pos, Team, GP, W, D, L, GF, GA, GD, Pts &mdash; tab- or multi-space separated. Teams are ranked by average FH goals per match (1.5+ = FH entertaining). Home/Away tables add per-venue FH rates and <strong>expected FH goals for upcoming fixtures</strong> (host uses its Home rate, visitor its Away rate). Missing splits are derived automatically (Overall&minus;Home / Overall&minus;Away, or Home+Away when Overall is absent). The fixture and team dropdowns below the table pull up any upcoming matchup (or custom pairing) on demand. <strong>Auto-fetch:</strong> on soccerstats.com open your league &rarr; the <em>First Half / Second Half stats</em> (Half-time) page, copy its URL below and hit <em>Fetch FH Tables</em> &mdash; the Overall + Home + Away tables are pulled and processed in one go. The same fetch also imports the page's <em>Second Half</em> tables (46-90 min: Overall/Home/Away &mdash; also paste-able manually with their own title lines) plus the <em>Scored/conceded at half-time</em> and <em>Record when leading/trailing at half-time</em> tables &mdash; all surfaced in the <strong>FH Insight</strong> table, the league baseline line and the matchup card (FH share, HT draw %, HT lead %, HT clean sheets).</p>
+            <p style="font-size:12px; color:#6c757d; margin-bottom: 15px;">Paste First Half standings tables (1-45 min) &mdash; <strong>Overall</strong>, <strong>Home</strong> and/or <strong>Away</strong>, each introduced by its own title line (e.g. <em>First Half table (1-45 min.)</em>, <em>First Half home table</em>, <em>First Half away table</em>). Columns: Pos, Team, GP, W, D, L, GF, GA, GD, Pts &mdash; tab- or multi-space separated. Teams are ranked by average FH goals per match (1.5+ = FH entertaining). Home/Away tables add per-venue FH rates and <strong>expected FH goals for upcoming fixtures</strong> (host uses its Home rate, visitor its Away rate). The fixture-context <strong>FH HOT</strong> tag is venue-based the same way: the host is tagged on its Home-table rate, the visitor on its Away-table rate (missing splits fall back to the overall rate; the FH ranked table's own badge stays overall). Missing splits are derived automatically (Overall&minus;Home / Overall&minus;Away, or Home+Away when Overall is absent). The fixture and team dropdowns below the table pull up any upcoming matchup (or custom pairing) on demand. <strong>Auto-fetch:</strong> on soccerstats.com open your league &rarr; the <em>First Half / Second Half stats</em> (Half-time) page, copy its URL below and hit <em>Fetch FH Tables</em> &mdash; the Overall + Home + Away tables are pulled and processed in one go. The same fetch also imports the page's <em>Second Half</em> tables (46-90 min: Overall/Home/Away &mdash; also paste-able manually with their own title lines) plus the <em>Scored/conceded at half-time</em> and <em>Record when leading/trailing at half-time</em> tables &mdash; all surfaced in the <strong>FH Insight</strong> table, the league baseline line and the matchup card (FH share, HT draw %, HT lead %, HT clean sheets).</p>
             <div class="datasource-row">
                 <div class="control-group" style="flex:1;">
                     <label>Auto-fetch from SoccerSTATS.com &mdash; Half-time stats page URL</label>
@@ -3221,6 +3221,20 @@
             }).sort((a, b) => b.goalsPerMatch - a.goalsPerMatch || (b.gf + b.ga) - (a.gf + a.ga));
         }
 
+        // Fixture-context HOT tag: the host is judged on its FH Home-table rate, the visitor on
+        // its FH Away-table rate (the same venue rates that feed expected FH goals) — not the
+        // overall rate. Threshold stays 1.5+ FH goals/match at that venue; a missing split falls
+        // back to the overall rate, mirroring expectedFHGoals. The FH ranked table's own badge
+        // (rankFHTeams 'entertaining') stays overall — no fixture there, no venue to judge.
+        function fhVenueHot(row, venue) {
+            if (!row) return false;
+            const THRESHOLD = 1.5;
+            const gpm = venue === 'home'
+                ? (row.homeGpm !== null && row.homeGpm !== undefined ? row.homeGpm : row.goalsPerMatch)
+                : (row.awayGpm !== null && row.awayGpm !== undefined ? row.awayGpm : row.goalsPerMatch);
+            return gpm >= THRESHOLD;
+        }
+
         function processFHTable() {
             const statusArea = document.getElementById('fhTableStatus');
             const raw = document.getElementById('fhRawInput').value;
@@ -3464,7 +3478,7 @@
 
         // Five selection criteria for the light-green highlight on the selected-matchup card.
         // FS-B: both teams' 1H goal share >= 55% ('Host/Visitor fast starter' verdicts).
-        // HOT-B: both teams carry the FH HOT badge (entertaining flag).
+        // HOT-B: host FH-HOT at home + visitor FH-HOT away (fhVenueHot venue rates at 1.5+).
         // AVG: both teams' overall FH G/M at or above the league FH average.
         // Match: exp FH goals >= 1.50 (the FH MATCH flag, Over 0.5 FH / FH BTTS lean).
         // TILT MATCH: host Home-tilted + visitor Away-tilted (fhVenueTiltVerdict 'MATCH').
@@ -3472,7 +3486,7 @@
             const hs = hIns && hIns.share !== null && hIns.share !== undefined ? hIns.share : null;
             const as = aIns && aIns.share !== null && aIns.share !== undefined ? aIns.share : null;
             const fsBoth = hs !== null && as !== null && hs >= 55 && as >= 55;
-            const hotBoth = !!(hRow && aRow && hRow.entertaining && aRow.entertaining);
+            const hotBoth = !!(hRow && aRow && fhVenueHot(hRow, 'home') && fhVenueHot(aRow, 'away'));
             const aboveAvgBoth = leagueFH !== null && !!(hRow && aRow) && hRow.goalsPerMatch >= leagueFH && aRow.goalsPerMatch >= leagueFH;
             const fhMatch = exp !== null && exp !== undefined && exp >= 1.5;
             const tiltMatch = tiltKind === 'MATCH';
@@ -3518,7 +3532,7 @@
             const crit = fhCriteriaFlags(hRow, aRow, hIns, aIns, e.exp, tilt ? tilt.kind : null, fhLeagueBaselines.fh);
             const critChips = [
                 ['FS-B', crit.fsBoth, 'Both teams: 1H goal share at least 55%'],
-                ['HOT-B', crit.hotBoth, 'Both teams carry the FH-HOT (entertaining) badge'],
+                ['HOT-B', crit.hotBoth, 'Host FH-HOT at home + visitor FH-HOT away (venue FH goals/match &ge; 1.5)'],
                 ['AVG', crit.aboveAvgBoth, 'Both teams at or above the league FH average'],
                 ['Match', crit.fhMatch, 'Expected FH goals at least 1.50'],
                 ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted']
@@ -3541,8 +3555,8 @@
             html += '<div class="awd-team-card" style="padding:12px 15px;' + (cardBg ? ' background:' + cardBg + ';' : '') + (cardRing ? ' box-shadow:' + cardRing + ';' : '') + '">';
             html += '<div style="font-size:15px;"><strong>' + escFh(homeTeam) + ' vs ' + escFh(awayTeam) + '</strong>' + (fx ? ' <span style="font-size:12px; color:#6c757d;">' + escFh(fx.date) + (fx.round ? ' &middot; ' + escFh(fx.round) : '') + (fx.league ? ' &middot; ' + escFh(fx.league) : '') + '</span>' : ' <span style="font-size:12px; color:#6c757d;">(custom pairing)</span>') + '</div>';
             html += '<div style="margin:8px 0 10px; font-size:22px;"><strong style="color:#e83e8c;">' + e.exp.toFixed(2) + '</strong> <span style="font-size:13px; color:#6c757d;">expected FH goals</span> <span class="highlight-badge" style="background:' + confColor + ';">' + e.confidence + '</span>' + (e.exp >= 1.5 ? ' <span class="highlight-badge" style="background:#e83e8c;">FH MATCH</span> <span style="font-size:12px; color:#6c757d;">Over 0.5 FH / FH BTTS lean</span>' : '') + '</div>';
-            html += '<div style="font-size:13px; margin-bottom:4px;' + histLine(homeWins.length) + '">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (hRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + (homeWins.length ? histBadge(homeWins.length) : '') + '</div>';
-            html += '<div style="font-size:13px;' + histLine(awayWins.length) + '">Visitor: <strong>' + escFh(awayTeam) + '</strong> &mdash; ' + visitRate.v.toFixed(2) + ' FH goals/match (' + visitRate.src + ', ' + visitRate.gp + ' GP) &middot; overall ' + aRow.goalsPerMatch.toFixed(2) + (aRow.entertaining ? ' <span class="highlight-badge" style="background:#e83e8c;">FH HOT</span>' : '') + (awayWins.length ? histBadge(awayWins.length) : '') + '</div>';
+            html += '<div style="font-size:13px; margin-bottom:4px;' + histLine(homeWins.length) + '">Host: <strong>' + escFh(homeTeam) + '</strong> &mdash; ' + hostRate.v.toFixed(2) + ' FH goals/match (' + hostRate.src + ', ' + hostRate.gp + ' GP) &middot; overall ' + hRow.goalsPerMatch.toFixed(2) + (fhVenueHot(hRow, 'home') ? ' <span class="highlight-badge" style="background:#e83e8c;" title="FH HOT for this fixture: Home-table FH goals/match &ge; 1.50">FH HOT</span>' : '') + (homeWins.length ? histBadge(homeWins.length) : '') + '</div>';
+            html += '<div style="font-size:13px;' + histLine(awayWins.length) + '">Visitor: <strong>' + escFh(awayTeam) + '</strong> &mdash; ' + visitRate.v.toFixed(2) + ' FH goals/match (' + visitRate.src + ', ' + visitRate.gp + ' GP) &middot; overall ' + aRow.goalsPerMatch.toFixed(2) + (fhVenueHot(aRow, 'away') ? ' <span class="highlight-badge" style="background:#e83e8c;" title="FH HOT for this fixture: Away-table FH goals/match &ge; 1.50">FH HOT</span>' : '') + (awayWins.length ? histBadge(awayWins.length) : '') + '</div>';
             // Venue tilt verdict: is each side playing at the venue its FH production skews toward?
             // (profiles come from the Home/Away tables — Home-tilted / Away-tilted at 0.25 G/M.)
             if (tilt) {
@@ -3622,7 +3636,7 @@
                 fh_match_flag: e.exp >= 1.5,
                 lean_note: e.exp >= 1.5 ? 'Over 0.5 FH / FH BTTS lean' : null,
                 host_fh_gpm_venue: hVenue, host_rate_source: h.homeGpm !== null ? 'Home table' : 'Overall fallback', host_venue_gp: h.homeGpm !== null ? h.homeGp : h.gp,
-                host_fh_gpm_overall: h.goalsPerMatch, host_hot: !!h.entertaining,
+                host_fh_gpm_overall: h.goalsPerMatch, host_hot: fhVenueHot(h, 'home'),
                 host_1h_share_pct: hIns ? hIns.share : null,
                 host_2h_gpm: hIns ? hIns.shVenue : null,
                 host_ht_draw_pct: hIns ? hIns.drawPct : null,
@@ -3632,7 +3646,7 @@
                 host_ht_2plus_pct: hIns ? hIns.s2PlusPct : null,
                 host_ht_cs_pct: hIns ? hIns.c0Pct : null,
                 visitor_fh_gpm_venue: aVenue, visitor_rate_source: a.awayGpm !== null ? 'Away table' : 'Overall fallback', visitor_venue_gp: a.awayGpm !== null ? a.awayGp : a.gp,
-                visitor_fh_gpm_overall: a.goalsPerMatch, visitor_hot: !!a.entertaining,
+                visitor_fh_gpm_overall: a.goalsPerMatch, visitor_hot: fhVenueHot(a, 'away'),
                 visitor_1h_share_pct: aIns ? aIns.share : null,
                 visitor_2h_gpm: aIns ? aIns.shVenue : null,
                 visitor_ht_draw_pct: aIns ? aIns.drawPct : null,

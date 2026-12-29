@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS fh_matchups (
   host_rate_source    TEXT,                  -- 'Home table' | 'Overall fallback'
   host_venue_gp       INTEGER,
   host_fh_gpm_overall REAL,
-  host_hot            BOOLEAN,               -- FH HOT: overall >= 1.50
+  host_hot            BOOLEAN,               -- FH HOT at this fixture's venue: host Home-table >= 1.50 (overall fallback)
   host_1h_share_pct   REAL,                  -- fast-starter test (>= 55%)
   host_2h_gpm         REAL,
   host_ht_draw_pct    REAL,
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS fh_matchups (
   visitor_rate_source    TEXT,
   visitor_venue_gp       INTEGER,
   visitor_fh_gpm_overall REAL,
-  visitor_hot            BOOLEAN,
+  visitor_hot            BOOLEAN,               -- FH HOT at this fixture's venue: visitor Away-table >= 1.50 (overall fallback)
   visitor_1h_share_pct   REAL,
   visitor_2h_gpm         REAL,
   visitor_ht_draw_pct    REAL,

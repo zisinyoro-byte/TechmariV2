@@ -1,6 +1,8 @@
 // Test: fhCriteriaFlags — the five criteria behind the light-green highlight on the
 // selected-matchup card (FS-B, HOT-B, AVG, Match, TILT MATCH). Extracts the function
 // from index.html and asserts the flag logic incl. boundaries and null handling.
+// HOT-B is venue-based since the Dec 2026 change: host judged on homeGpm, visitor on
+// awayGpm (overall fallback) — the fixtures below carry both venue and overall rates.
 const fs = require('fs');
 const path = require('path');
 
@@ -20,7 +22,17 @@ for (let i = html.indexOf('{', start); i < html.length; i++) {
     if (html[i] === '{') depth++;
     else if (html[i] === '}') { depth--; if (!depth) { end = i + 1; break; } }
 }
-const fn = new Function('return ' + html.slice(start, end))();
+// HOT-B now calls fhVenueHot (fixture-context venue HOT) — extract it and inject as a
+// parameter so the standalone extraction still runs outside the page.
+const vStart = html.indexOf('function fhVenueHot');
+if (vStart < 0) { console.error('FAIL: fhVenueHot not found in index.html'); process.exit(1); }
+let vDepth = 0, vEnd = vStart;
+for (let i = html.indexOf('{', vStart); i < html.length; i++) {
+    if (html[i] === '{') vDepth++;
+    else if (html[i] === '}') { vDepth--; if (!vDepth) { vEnd = i + 1; break; } }
+}
+const fhVenueHot = new Function('return ' + html.slice(vStart, vEnd))();
+const fn = new Function('fhVenueHot', 'return ' + html.slice(start, end))(fhVenueHot);
 
 let failures = 0;
 const check = (name, got, want) => {
@@ -29,8 +41,8 @@ const check = (name, got, want) => {
     console.log((ok ? 'PASS' : 'FAIL') + ': ' + name + (ok ? '' : ' -> got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want)));
 };
 
-const H = { entertaining: true, goalsPerMatch: 1.9 };
-const A = { entertaining: true, goalsPerMatch: 1.6 };
+const H = { entertaining: true, goalsPerMatch: 1.9, homeGpm: 2.1, awayGpm: 1.8 };
+const A = { entertaining: true, goalsPerMatch: 1.6, homeGpm: 1.7, awayGpm: 1.9 };
 const hi = { share: 58 }, ai = { share: 60 };
 
 // 1. All five met -> allFive
@@ -39,7 +51,12 @@ check('all five met', r, { fsBoth: true, hotBoth: true, aboveAvgBoth: true, fhMa
 
 // 2. Each criterion failing individually -> allFive false, only that flag flips
 check('FS-B fails (host 54%)', fn({ ...H, entertaining: true }, A, { share: 54 }, ai, 1.72, 'MATCH', 1.1).fsBoth, false);
-check('HOT-B fails (visitor not hot)', fn(H, { ...A, entertaining: false }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, false);
+check('HOT-B fails (visitor away-cold 1.49 despite overall 1.6 hot)', fn(H, { ...A, awayGpm: 1.49 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, false);
+check('HOT-B venue beats overall: overall-hot team cold away loses the tag', fn(H, { ...A, awayGpm: 1.2 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, false);
+check('HOT-B venue grants tag: overall-cold visitor (1.2) but away-hot 2.0', fn(H, { ...A, entertaining: false, goalsPerMatch: 1.2, awayGpm: 2.0 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, true);
+check('HOT-B missing splits -> overall fallback (host 1.9 / visitor 1.6)', fn({ entertaining: true, goalsPerMatch: 1.9 }, { entertaining: true, goalsPerMatch: 1.6 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, true);
+check('HOT-B missing split + cold overall -> false', fn(H, { entertaining: true, goalsPerMatch: 1.2 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, false);
+check('HOT-B host side judged on homeGpm only (host away-cold still hot at home)', fn({ ...H, awayGpm: 0.5 }, A, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, true);
 check('AVG fails (visitor below league avg)', fn(H, { ...A, goalsPerMatch: 1.05 }, hi, ai, 1.72, 'MATCH', 1.1).aboveAvgBoth, false);
 check('Match fails (exp 1.49)', fn(H, A, hi, ai, 1.49, 'MATCH', 1.1).fhMatch, false);
 check('TILT fails (CLASH)', fn(H, A, hi, ai, 1.72, 'CLASH', 1.1).tiltMatch, false);
@@ -47,6 +64,8 @@ check('TILT fails (null verdict)', fn(H, A, hi, ai, 1.72, null, 1.1).tiltMatch, 
 
 // 3. Boundaries: shares exactly 55, exp exactly 1.50, rates exactly league avg
 check('boundary: share 55 + exp 1.50 + avg exactly at baseline', fn({ ...H, goalsPerMatch: 1.1 }, { ...A, goalsPerMatch: 1.1 }, { share: 55 }, { share: 55 }, 1.50, 'MATCH', 1.1).allFive, true);
+check('boundary: venue rate exactly 1.50 counts as hot', fn({ ...H, homeGpm: 1.50 }, { ...A, awayGpm: 1.50 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, true);
+check('boundary: venue rate 1.49 not hot', fn({ ...H, homeGpm: 1.49 }, { ...A, awayGpm: 1.49 }, hi, ai, 1.72, 'MATCH', 1.1).hotBoth, false);
 
 // 4. Missing data -> false, never throws
 check('no insights', fn(H, A, null, null, 1.72, 'MATCH', 1.1).fsBoth, false);
