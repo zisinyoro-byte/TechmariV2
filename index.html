@@ -3221,18 +3221,23 @@
             }).sort((a, b) => b.goalsPerMatch - a.goalsPerMatch || (b.gf + b.ga) - (a.gf + a.ga));
         }
 
-        // Fixture-context HOT tag: the host is judged on its FH Home-table rate, the visitor on
-        // its FH Away-table rate (the same venue rates that feed expected FH goals) — not the
-        // overall rate. Threshold stays 1.5+ FH goals/match at that venue; a missing split falls
-        // back to the overall rate, mirroring expectedFHGoals. The FH ranked table's own badge
-        // (rankFHTeams 'entertaining') stays overall — no fixture there, no venue to judge.
-        function fhVenueHot(row, venue) {
-            if (!row) return false;
-            const THRESHOLD = 1.5;
-            const gpm = venue === 'home'
+        // Fixture-venue FH rate resolver: the host side reads the FH Home-table rate, the visitor
+        // side the FH Away-table rate (the same rates that feed expected FH goals); a missing
+        // split falls back to the overall rate. Null when there is no row to read at all.
+        function fhVenueGpm(row, venue) {
+            if (!row) return null;
+            return venue === 'home'
                 ? (row.homeGpm !== null && row.homeGpm !== undefined ? row.homeGpm : row.goalsPerMatch)
                 : (row.awayGpm !== null && row.awayGpm !== undefined ? row.awayGpm : row.goalsPerMatch);
-            return gpm >= THRESHOLD;
+        }
+
+        // Fixture-context HOT tag: the host is judged on its FH Home-table rate, the visitor on
+        // its FH Away-table rate — not the overall rate. Threshold stays 1.5+ FH goals/match at
+        // that venue. The FH ranked table's own badge (rankFHTeams 'entertaining') stays
+        // overall — no fixture there, no venue to judge.
+        function fhVenueHot(row, venue) {
+            const gpm = fhVenueGpm(row, venue);
+            return gpm !== null && gpm >= 1.5;
         }
 
         function processFHTable() {
@@ -3482,6 +3487,10 @@
         // AVG: both teams' overall FH G/M at or above the league FH average.
         // Match: exp FH goals >= 1.50 (the FH MATCH flag, Over 0.5 FH / FH BTTS lean).
         // TILT MATCH: host Home-tilted + visitor Away-tilted (fhVenueTiltVerdict 'MATCH').
+        // Green gate (user rule, Jan 2027): the light-green card additionally needs BOTH teams
+        // at 2.0+ FH goals/match for this fixture's venue (host Home rate / visitor Away rate,
+        // overall fallback) — 'venueBoth'. 'green' = allFive && venueBoth is what the card
+        // renders its highlight from; allFive alone no longer greens the card.
         function fhCriteriaFlags(hRow, aRow, hIns, aIns, exp, tiltKind, leagueFH) {
             const hs = hIns && hIns.share !== null && hIns.share !== undefined ? hIns.share : null;
             const as = aIns && aIns.share !== null && aIns.share !== undefined ? aIns.share : null;
@@ -3490,7 +3499,10 @@
             const aboveAvgBoth = leagueFH !== null && !!(hRow && aRow) && hRow.goalsPerMatch >= leagueFH && aRow.goalsPerMatch >= leagueFH;
             const fhMatch = exp !== null && exp !== undefined && exp >= 1.5;
             const tiltMatch = tiltKind === 'MATCH';
-            return { fsBoth, hotBoth, aboveAvgBoth, fhMatch, tiltMatch, allFive: fsBoth && hotBoth && aboveAvgBoth && fhMatch && tiltMatch };
+            const hVg = fhVenueGpm(hRow, 'home'), aVg = fhVenueGpm(aRow, 'away');
+            const venueBoth = hVg !== null && aVg !== null && hVg >= 2 && aVg >= 2;
+            const allFive = fsBoth && hotBoth && aboveAvgBoth && fhMatch && tiltMatch;
+            return { fsBoth, hotBoth, aboveAvgBoth, fhMatch, tiltMatch, venueBoth, allFive, green: allFive && venueBoth };
         }
 
         // Detailed card for the matchup picked via the dropdowns: host Home FH rate + visitor Away FH
@@ -3524,8 +3536,9 @@
             const confColor = e.confidence === 'HIGH' ? '#28a745' : e.confidence === 'MEDIUM' ? '#fd7e14' : '#6c757d';
             const hostRate = hRow.homeGpm !== null ? { v: hRow.homeGpm, gp: hRow.homeGp, src: 'Home table' } : { v: hRow.goalsPerMatch, gp: hRow.gp, src: 'Overall fallback' };
             const visitRate = aRow.awayGpm !== null ? { v: aRow.awayGpm, gp: aRow.awayGp, src: 'Away table' } : { v: aRow.goalsPerMatch, gp: aRow.gp, src: 'Overall fallback' };
-            // Five-criteria checklist (light-green card highlight when all pass). Tilt + insights
-            // are computed here so the checklist strip renders even when the extras block is empty.
+            // Criteria checklist + green gate (light-green card when all five pass AND both
+            // venue rates are 2.0+). Tilt + insights are computed here so the checklist strip
+            // renders even when the extras block is empty.
             const tilt = fhVenueTiltVerdict(hRow.profile, aRow.profile);
             const hIns = fhInsightFor(homeTeam, 'home');
             const aIns = fhInsightFor(awayTeam, 'away');
@@ -3535,7 +3548,8 @@
                 ['HOT-B', crit.hotBoth, 'Host FH-HOT at home + visitor FH-HOT away (venue FH goals/match &ge; 1.5)'],
                 ['AVG', crit.aboveAvgBoth, 'Both teams at or above the league FH average'],
                 ['Match', crit.fhMatch, 'Expected FH goals at least 1.50'],
-                ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted']
+                ['TILT MATCH', crit.tiltMatch, 'Host Home-tilted and visitor Away-tilted'],
+                ['2+ VENUE', crit.venueBoth, 'Green gate: host Home + visitor Away FH goals/match both at least 2.00']
             ].map(c => '<span class="highlight-badge" style="background:' + (c[1] ? '#28a745' : '#adb5bd') + ';" title="' + c[2] + '">' + c[0] + (c[1] ? ' \u2713' : '') + '</span>').join(' ');
             // Winning history (2+ FH-goal archived results) — per team. The full-card amber
             // treatment (tint + ring) fires only when BOTH teams carry history; with one team
@@ -3546,8 +3560,8 @@
             const bothHist = homeWins.length > 0 && awayWins.length > 0;
             const critRing = 'inset 0 0 0 2px rgba(40,167,69,.35)';
             const winRing = 'inset 0 0 0 2px rgba(255,193,7,.5)';
-            const cardBg = crit.allFive ? '#e6f4ea' : (bothHist ? '#fff8e1' : '');
-            const cardRing = crit.allFive && bothHist ? critRing + ', inset 0 0 0 6px rgba(255,193,7,.4)' : crit.allFive ? critRing : (bothHist ? winRing : '');
+            const cardBg = crit.green ? '#e6f4ea' : (bothHist ? '#fff8e1' : '');
+            const cardRing = crit.green && bothHist ? critRing + ', inset 0 0 0 6px rgba(255,193,7,.4)' : crit.green ? critRing : (bothHist ? winRing : '');
             // Per-team amber line highlight: background + badge on the side that has history
             // (used when only one of the two selected teams qualifies).
             const histLine = n => n ? ' background:#fff3cd; border-radius:6px; padding:3px 6px;' : '';
@@ -3564,7 +3578,7 @@
             } else if (hRow && aRow && (hRow.profile || aRow.profile)) {
                 html += '<div style="margin-top:6px; color:#6c757d;">Venue tilt: host ' + escFh(hRow.profile || 'unknown') + ' &middot; visitor ' + escFh(aRow.profile || 'unknown') + ' &mdash; no pairing verdict</div>';
             }
-            html += '<div style="margin-top:8px; border-top:1px dashed #dee2e6; padding-top:8px; font-size:12px;"><strong>Criteria:</strong> ' + critChips + (crit.allFive ? ' <span class="highlight-badge" style="background:#198754;">ALL 5 \u2713</span>' : '') + '</div>';
+            html += '<div style="margin-top:8px; border-top:1px dashed #dee2e6; padding-top:8px; font-size:12px;"><strong>Criteria:</strong> ' + critChips + (crit.green ? ' <span class="highlight-badge" style="background:#198754;" title="All five criteria met + both teams 2.0+ FH goals/match at this fixture venue">ALL 5 + 2V \u2713</span>' : '') + '</div>';
             // Winning-selection history: amber strip when either selected team already had a
             // first-half result with 2+ goals in the archive (status line if the check can't run).
             html += fhWinningHistoryHtml(wins);

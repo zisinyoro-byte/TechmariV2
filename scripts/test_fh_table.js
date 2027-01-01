@@ -160,6 +160,7 @@ ${extract('detectFHVARIANT')}
 ${extract('extractLeagueFromFhTitle')}
 ${extract('parseFHPaste')}
 ${extract('rankFHTeams')}
+${extract('fhVenueGpm')}
 ${extract('fhVenueHot')}
 ${extract('processFHTable')}
 ${extract('renderFHTable')}
@@ -412,12 +413,18 @@ let card = els.fhSelectedMatchCard.innerHTML;
 check('card: 2.00 exp + HIGH + FH MATCH + fixture context', card.includes('<strong style="color:#e83e8c;">2.00</strong>') && card.includes('>HIGH<') && card.includes('FH MATCH') && card.includes('01/06/2027') && card.includes('R29'), card.slice(0, 400));
 check('card: host Home table rate 2.43, visitor Away table 1.57', card.includes('2.43 FH goals/match (Home table, 7 GP)') && card.includes('1.57 FH goals/match (Away table, 7 GP)'), card.slice(card.indexOf('Host'), card.indexOf('Host') + 300));
 check('card: FH HOT badges on both teams', (card.match(/FH HOT<\/span>/g) || []).length === 2, (card.match(/FH HOT<\/span>/g) || []).length);
+check('card: 2+ VENUE chip unticked (host 2.43 but visitor away 1.57)', card.includes('2+ VENUE') && !card.includes('2+ VENUE \u2713'), card.slice(card.indexOf('Criteria'), card.indexOf('Criteria') + 260));
 els.fhFixtureSelect.value = '';
 els.fhHomeSelect.value = 'Heracles Almelo';
 els.fhAwaySelect.value = 'FC Den Bosch';
 vm.runInContext('onFHTeamSelect()', sandbox);
 card = els.fhSelectedMatchCard.innerHTML;
 check('card: custom pairing Heracles v Den Bosch 1.91 MEDIUM', card.includes('1.91') && card.includes('>MEDIUM<') && card.includes('(custom pairing)') && card.includes('1.38 FH goals/match (Overall fallback, 13 GP)'), card.slice(0, 500));
+els.fhHomeSelect.value = 'Heracles Almelo';
+els.fhAwaySelect.value = 'VVV-Venlo';
+vm.runInContext('onFHTeamSelect()', sandbox);
+card = els.fhSelectedMatchCard.innerHTML;
+check('card: 2+ VENUE chip ticks at 2.43 / 2.14', card.includes('2+ VENUE \u2713'), card.slice(card.indexOf('Criteria'), card.indexOf('Criteria') + 260));
 els.fhHomeSelect.value = 'Heracles Almelo';
 els.fhAwaySelect.value = 'Real Madrid';
 vm.runInContext('onFHTeamSelect()', sandbox);
@@ -809,6 +816,12 @@ ${TRAIL_TABLE}
   const critHotBoth = (h, a) => JSON.parse(vm.runInContext(`JSON.stringify(fhCriteriaFlags(fhTableTeams.find(t => t.team === '${h}'), fhTableTeams.find(t => t.team === '${a}'), null, null, null, null, null))`, sandbox)).hotBoth;
   check('HOT-B: Arminia v Hertha false (visitor cold away)', critHotBoth('Arminia Bielefeld', 'Hertha BSC') === false);
   check('HOT-B: Wolfsburg v Magdeburg true (host fallback 1.75 + visitor away 1.83)', critHotBoth('Wolfsburg', 'Magdeburg') === true);
+  // Green gate (user rule, Jan 2027): light-green card needs all five PLUS both sides at
+  // 2.0+ FH goals/match for the fixture venue. Synthetic rows isolate the gate cleanly.
+  const greenPass = JSON.parse(vm.runInContext('JSON.stringify(fhCriteriaFlags(' + JSON.stringify({ goalsPerMatch: 2.2, homeGpm: 2.3, awayGpm: 1.0 }) + ', ' + JSON.stringify({ goalsPerMatch: 2.1, homeGpm: 1.0, awayGpm: 2.2 }) + ', { share: 60 }, { share: 60 }, 2.0, \'MATCH\', 1.2))', sandbox));
+  check('green gate: five pass + both venue 2+ -> green', greenPass.allFive === true && greenPass.venueBoth === true && greenPass.green === true, JSON.stringify(greenPass));
+  const greenBlock = JSON.parse(vm.runInContext('JSON.stringify(fhCriteriaFlags(' + JSON.stringify({ goalsPerMatch: 2.2, homeGpm: 1.9, awayGpm: 1.0 }) + ', ' + JSON.stringify({ goalsPerMatch: 2.1, homeGpm: 1.0, awayGpm: 2.2 }) + ', { share: 60 }, { share: 60 }, 2.0, \'MATCH\', 1.2))', sandbox));
+  check('green gate: host venue 1.9 blocks green though 5/5 met', greenBlock.allFive === true && greenBlock.venueBoth === false && greenBlock.green === false, JSON.stringify(greenBlock));
   els.fhHomeSelect.value = 'Magdeburg';
   els.fhAwaySelect.value = 'Hertha BSC';
   vm.runInContext('renderFHSelectedMatch()', sandbox);
@@ -821,6 +834,8 @@ ${TRAIL_TABLE}
   check('magdeburg: 1-FH-goal row and unsettled row excluded (strip lists exactly 2 games)', (card.match(/&mdash; HT /g) || []).length === 2, (card.match(/&mdash; HT /g) || []).length);
   check('magdeburg: no full-card amber when only one side has history', !card.includes('#fff8e1'), card.slice(0, 120));
   check('magdeburg: no status line when history was found', !card.includes('Winning-history check'), card.slice(-160));
+  check('magdeburg: 2+ VENUE chip unticked (1.67 / 1.29)', card.includes('2+ VENUE') && !card.includes('2+ VENUE \u2713'));
+  check('magdeburg: no green card below the 2+ venue gate', !card.includes('#e6f4ea'), card.slice(0, 120));
   // Visitor-side: selecting Arminia Bielefeld (the row's HOME team, 0 goals for them)
   // must highlight Arminia's line from that same row.
   els.fhHomeSelect.value = 'Arminia Bielefeld';

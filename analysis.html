@@ -249,14 +249,18 @@
 
     // The five criteria behind index.html's light-green selected-matchup card, evaluated on a
     // stored archive row. Deliberately mirrors the row chips exactly (FS·B / HOT·B / AVG /
-    // MATCH / TILT MATCH), so the highlight never disagrees with what the chips show.
+    // MATCH / TILT MATCH / 2V), so the highlight never disagrees with what the chips show.
+    // Green gate (same rule as the card, Jan 2027): the 5/5 highlight additionally needs both
+    // sides at 2.0+ FH goals/match at this fixture's venue (host_fh_gpm_venue /
+    // visitor_fh_gpm_venue) — folded into allFive so the row tint and the 5/5 chip stay one.
     function fhRowCriteriaFlags(r) {
         const fs = r.host_fast_starter === true && r.visitor_fast_starter === true;
         const hot = r.host_hot === true && r.visitor_hot === true;
         const avg = r.host_above_avg === true && r.visitor_above_avg === true;
         const match = r.fh_match_flag === true;
         const tilt = r.tilt_match === 'MATCH';
-        return { fs, hot, avg, match, tilt, allFive: fs && hot && avg && match && tilt };
+        const venue2 = r.host_fh_gpm_venue >= 2 && r.visitor_fh_gpm_venue >= 2;
+        return { fs, hot, avg, match, tilt, venue2, allFive: fs && hot && avg && match && tilt && venue2 };
     }
 
     function expBar(r) {
@@ -280,7 +284,7 @@
                 <td class="wrap"><strong>${esc(r.home_team)}</strong> vs <strong>${esc(r.away_team)}</strong></td>
                 <td><strong style="color:var(--accent)">${num(r.exp_fh_goals)}</strong></td>
                 <td>${esc(r.confidence || '')}</td>
-                <td>${fsChip(r)}${hotChip(r)}${flag('AVG', r.host_above_avg && r.visitor_above_avg)}${flag('MATCH', r.fh_match_flag, 'FH MATCH: expected FH goals &ge; 1.5')}${crit.allFive ? '<span class="chip flag" title="All five criteria met" style="background:#198754;">5/5</span>' : ''}</td>
+                <td>${fsChip(r)}${hotChip(r)}${flag('AVG', r.host_above_avg && r.visitor_above_avg)}${flag('MATCH', r.fh_match_flag, 'FH MATCH: expected FH goals &ge; 1.5')}${flag('2V', r.host_fh_gpm_venue >= 2 && r.visitor_fh_gpm_venue >= 2, 'Venue 2+: host Home + visitor Away FH goals/match both &ge; 2.0 (green gate)')}${crit.allFive ? '<span class="chip flag" title="All five criteria met + both sides 2.0+ FH goals/match at this fixture venue" style="background:#198754;">5/5</span>' : ''}</td>
                 <td>${num(r.host_fh_gpm_venue)} / ${num(r.visitor_fh_gpm_venue)}</td>
                 <td>${tiltChip(r)}</td>
                 <td><input type="number" step="0.5" min="0" max="15" style="width:64px" value="${r.bet_line === null || r.bet_line === undefined ? '' : r.bet_line}" aria-label="Bet line (FH goals)"></td>
